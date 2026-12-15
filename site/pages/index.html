@@ -48,17 +48,38 @@
         <p><code>--browser</code> forces the web page.</p>
       </section>
 
+      <section id="features">
+        <h2>Features</h2>
+        <dl>
+          <dt>Task board</dt>
+          <dd>Cards with file attachments, review requests and agents.</dd>
+          <dt>Time-based hooks</dt>
+          <dd>Set up agents to do work at defined times.</dd>
+          <dt>Moon wire</dt>
+          <dd>Cross-agent communication.</dd>
+          <dt>MCP server</dt>
+          <dd>Ask an agent to create tasks and launch agents.</dd>
+        </dl>
+      </section>
 
       <section id="frontends">
         <h2>Web and desktop</h2>
         <dl>
           <dt>Web</dt>
-          <dd>The board is a web page. Any browser on your machine opens it.</dd>
+          <dd>The board is a web page.</dd>
           <dt>Desktop window</dt>
-          <dd>A <a href="https://neutralino.js.org">Neutralino</a> window shows the same page, so <kbd>⌘W</kbd>, <kbd>⌘N</kbd> and <kbd>⌘Q</kbd> belong to the board.</dd>
+          <dd>Unlike the web version, nice shortcuts work: <kbd>⌘W</kbd>, <kbd>⌘N</kbd> and <kbd>⌘Q</kbd>.</dd>
           <dt>Next to moon</dt>
           <dd>Lite reads and writes the same <code>.moontasks/</code> folder as <a href="https://antoinemopa.github.io/moontasks/">moon</a>, the native app.</dd>
         </dl>
+      </section>
+
+      <section id="foundation">
+        <h2>Under the hood</h2>
+        <ul>
+          <li><a href="https://github.com/vercel-labs/wterm">wterm</a> over <a href="https://ghostty.org/">libghostty</a>'s VT engine, in WASM.</li>
+          <li><a href="https://neutralino.js.org">Neutralino</a> for the desktop window.</li>
+        </ul>
       </section>
     </main>
 

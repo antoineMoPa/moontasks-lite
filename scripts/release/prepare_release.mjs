@@ -2,8 +2,8 @@
 // the package, a dry-run pack, then the release commit, tag and push. What is left - npm login
 // and npm publish - is printed.
 //
-//   scripts/publishFlow.sh            keep the current version
-//   scripts/publishFlow.sh patch      or minor, major, or an exact 1.2.3
+//   scripts/publishFlow.sh            bump the patch version
+//   scripts/publishFlow.sh minor      or major, patch, or an exact 1.2.3
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -39,8 +39,7 @@ function stopWithError(message) {
   process.exit(1);
 }
 
-function computeNextVersion(current, asked) {
-  if (!asked) return current;
+function computeNextVersion(current, asked = "patch") {
   if (/^\d+\.\d+\.\d+$/.test(asked)) return asked;
   const [major, minor, patch] = current.split(".").map(Number);
   if (asked === "major") return `${major + 1}.0.0`;
@@ -55,7 +54,7 @@ function checkGitState(version) {
   if (branch !== "main") stopWithError(`on branch ${branch}: release from main`);
   const dirty = readCommandOutput("git", ["status", "--porcelain"]);
   if (dirty) stopWithError(`uncommitted changes:\n${dirty}\ncommit or stash them first`);
-  if (readCommandOutput("git", ["tag", "--list", `v${version}`])) stopWithError(`tag v${version} exists already: pass patch, minor or major`);
+  if (readCommandOutput("git", ["tag", "--list", `v${version}`])) stopWithError(`tag v${version} exists already: pass minor, major or a higher x.y.z`);
   process.stdout.write("  main, clean, tag free\n");
 }
 
@@ -65,7 +64,7 @@ async function checkRegistry(name, version) {
   const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`);
   if (response.status === 404) return process.stdout.write("  name free\n");
   const body = await response.json();
-  if (body.versions?.[version]) stopWithError(`${name}@${version} is published already: pass patch, minor or major`);
+  if (body.versions?.[version]) stopWithError(`${name}@${version} is published already: pass minor, major or a higher x.y.z`);
   process.stdout.write("  name taken: make sure it is yours\n");
 }
 

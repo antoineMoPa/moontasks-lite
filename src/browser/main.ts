@@ -74,10 +74,40 @@ function openSidePane(payload: FramePane): Id {
   return id;
 }
 
+let refreshHeldForInput = false;
+
+function isBoardInputFocused(): boolean {
+  const focused = document.activeElement;
+  return focused instanceof HTMLInputElement && focused.isConnected && boardElement.contains(focused);
+}
+
+/** Refresh once the input loses focus or leaves the board; removal does not always fire blur. */
+function holdRefreshUntilBoardInputLetsGo(): void {
+  if (refreshHeldForInput) return;
+  refreshHeldForInput = true;
+  const input = document.activeElement as HTMLInputElement;
+  const release = () => {
+    if (!refreshHeldForInput) return;
+    refreshHeldForInput = false;
+    clearInterval(watch);
+    // After the input's own blur handlers have run.
+    setTimeout(() => void refreshBoard());
+  };
+  input.addEventListener("blur", release, { once: true });
+  const watch = setInterval(() => {
+    if (!input.isConnected || document.activeElement !== input) release();
+  }, 500);
+}
+
 async function refreshBoard(): Promise<void> {
   // A drag in progress keeps the board it started on; the drop refreshes it.
   if (viewState.draggingTaskIds || viewState.draggingColumnId) {
     refreshQueued = true;
+    return;
+  }
+  // A title typed on the board (new card, new column, rename) lives in the board's DOM: a rebuild would erase it.
+  if (isBoardInputFocused()) {
+    holdRefreshUntilBoardInputLetsGo();
     return;
   }
   try {

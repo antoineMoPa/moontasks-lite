@@ -79,6 +79,17 @@ test("fields lite does not know survive a write", () => {
 test("task ids cannot step out of .moontasks", () => {
   assert.throws(() => findTaskDir("/repo", "../etc"));
   assert.throws(() => findTaskDir("/repo", "a/b"));
+  assert.throws(() => findTaskDir("/repo", "a\\b"));
+  assert.throws(() => findTaskDir("/repo", ".hidden"));
+});
+
+test("a card whose title has accents stays on the board", () => {
+  const repo = createEmptyRepo();
+  const id = createTaskFolder(repo, "Café crème", "todo", "top");
+  assert.match(id, /^café-crème-/);
+  // macOS may hand the folder name back decomposed: e + a combining accent.
+  assert.ok(findTaskDir(repo, id.normalize("NFD")));
+  assert.deepEqual(readColumnTitles(repo, "todo"), ["Café crème"]);
 });
 
 test("added columns get unique ids", () => {

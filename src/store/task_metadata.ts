@@ -8,8 +8,9 @@ import { findTasksRoot, UserError, writeJsonAtomically } from "./board_file.js";
 export const METADATA_FILE_NAME = "metadata.json";
 
 export function findTaskDir(repoPath: string, taskId: string): string {
-  // A task id is a folder name: refuse anything that could step out of `.moontasks/`.
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(taskId)) throw new UserError(`no task ${taskId}`);
+  // A task id is a folder name: refuse anything that could step out of `.moontasks/`. Letters
+  // and digits of any script pass, as slugOfTitle keeps them: "café" makes a folder too.
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*$/u.test(taskId)) throw new UserError(`no task ${taskId}`);
   return join(findTasksRoot(repoPath), taskId);
 }
 

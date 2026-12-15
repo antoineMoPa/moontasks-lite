@@ -146,7 +146,7 @@ button.tag { cursor: pointer; }
 .terminal-tab.hidden { display: flex !important; visibility: hidden; }
 .terminal-host { flex: 1; min-height: 0; }
 /* moon: like classic moon, a cell on the default background shows the frame it sits in. */
-.terminal-host.wterm { border-radius: 0; box-shadow: none; --term-bg: var(--fr-frame-fill); --term-fg: var(--text); --term-cursor: var(--accent); height: 100%; }
+.terminal-host.wterm { border-radius: 0; box-shadow: none; --term-bg: var(--fr-frame-fill); --term-fg: var(--text); --term-cursor: var(--accent); --term-font-size: 12px; height: 100%; }
 .terminal-status:empty { display: none; }
 .terminal-status { padding: 6px 12px; color: var(--warn); font-size: 12px; background: var(--panel); }
 

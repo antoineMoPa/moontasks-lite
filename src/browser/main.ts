@@ -4,7 +4,8 @@
 import "@wterm/dom/css";
 import type { BoardEventMessage, BoardView, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api, OPEN_SHELL_EVENT, openSocket } from "./api_client.js";
-import { renderBoardView, type BoardActions, type BoardViewState, type TaskRef } from "./board_view.js";
+import { createBoardMarks, markOnlyTask } from "./board_marks.js";
+import { paintBoardMarks, renderBoardView, type BoardActions, type BoardViewState, type TaskRef } from "./board_view.js";
 import "./hooks/hooks.css";
 import { createElement, showError } from "./dom_helpers.js";
 import { createTaskPane, type TaskPane } from "./task_pane.js";
@@ -32,7 +33,7 @@ const repoName = document.getElementById("repo-name")!;
 let board: BoardView | null = null;
 let refreshQueued = false;
 const tabs: Tab[] = [];
-const viewState: BoardViewState = { query: "", selectedTaskId: null, draggingTaskId: null, draggingColumnId: null };
+const viewState: BoardViewState = { query: "", selectedTaskId: null, marks: createBoardMarks(), draggingTaskIds: null, draggingColumnId: null };
 
 const actions: BoardActions = {
   openTaskPane: (taskId) => openTaskTab(taskId),
@@ -40,6 +41,9 @@ const actions: BoardActions = {
   startRunOnTask: (task, agent) => startRunInTab(task, agent),
   startRunOnBoardTask: (agent) => startRunInTab({ id: "board-task", title: "board" }, agent),
   refreshBoard: () => void refreshBoard(),
+  repaintMarks: () => {
+    if (board) paintBoardMarks(boardElement, board, viewState, actions);
+  },
 };
 
 // moon fires a board's hooks in the window last focused on it: this page, while it has focus.
@@ -72,7 +76,7 @@ function openSidePane(payload: FramePane): Id {
 
 async function refreshBoard(): Promise<void> {
   // A drag in progress keeps the board it started on; the drop refreshes it.
-  if (viewState.draggingTaskId || viewState.draggingColumnId) {
+  if (viewState.draggingTaskIds || viewState.draggingColumnId) {
     refreshQueued = true;
     return;
   }
@@ -128,6 +132,8 @@ function describeTaskTabTitle(taskId: string): string {
 
 function openTaskTab(taskId: string): void {
   viewState.selectedTaskId = taskId;
+  // A task's pane marks its card, and only it, as in moon.
+  markOnlyTask(viewState.marks, taskId);
   const key = `task:${taskId}`;
   const open = tabs.find((tab) => tab.key === key);
   if (open) frames.focusFramePane(open.frameId);
@@ -229,6 +235,8 @@ function forgetTab(key: string): void {
   const [tab] = tabs.splice(index, 1);
   if (tab?.kind === "task" && viewState.selectedTaskId === tab.taskId) {
     viewState.selectedTaskId = null;
+    // Closing the pane lets its card go, unless the card is one of several marked.
+    if (viewState.marks.marked.size === 1 && viewState.marks.marked.has(tab.taskId)) viewState.marks.marked.clear();
     if (board) renderBoardView(boardElement, board, viewState, actions);
   }
 }

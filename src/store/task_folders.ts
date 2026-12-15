@@ -135,28 +135,54 @@ export function moveTaskToColumn(
   index: number,
   byPerson = false,
 ): void {
+  moveTasksToColumn(repoPath, [taskId], columnId, index, byPerson);
+}
+
+/**
+ * Put several cards down as one run at `index` of a column, in the order the board had them,
+ * as moon's drag of marked cards does. `index` counts the column without the moved cards. The
+ * run goes to the column's arrival end when any of its cards arrives from another column.
+ */
+export function moveTasksToColumn(
+  repoPath: string,
+  taskIds: string[],
+  columnId: string,
+  index: number,
+  byPerson = false,
+): void {
   const board = readBoardConfig(repoPath);
   const column = board.columns.find((candidate) => candidate.id === columnId);
   if (!column) throw new UserError(`the board has no ${columnId} column`);
-  const moving = readTaskMetadata(repoPath, taskId);
-  if (!moving) throw new UserError(`no task ${taskId}`);
-  const arrives = moving.status !== columnId;
-  const others = sortColumnTasks(listCardTasks(repoPath), columnId)
+  const all = listCardTasks(repoPath);
+  const moving = sortTasksInBoardOrder(all, board.columns.map((candidate) => candidate.id))
+    .filter((task) => taskIds.includes(task.id));
+  const missing = taskIds.find((id) => !moving.some((task) => task.id === id));
+  if (missing) throw new UserError(`no task ${missing}`);
+  const movingIds = moving.map((task) => task.id);
+  const others = sortColumnTasks(all, columnId)
     .map((task) => task.id)
-    .filter((id) => id !== taskId);
+    .filter((id) => !movingIds.includes(id));
+  const arrives = moving.some((task) => task.metadata.status !== columnId);
   let at = Math.max(0, Math.min(index, others.length));
   if (arrives && column.arrivals === "top") at = 0;
   if (arrives && column.arrivals === "bottom") at = others.length;
-  others.splice(at, 0, taskId);
-  if (arrives || (byPerson && moving.hook_runs_in_a_row)) {
-    updateTaskMetadata(repoPath, taskId, (metadata) => {
+  others.splice(at, 0, ...movingIds);
+  for (const task of moving) {
+    const arrivesHere = task.metadata.status !== columnId;
+    if (!arrivesHere && !(byPerson && task.metadata.hook_runs_in_a_row)) continue;
+    updateTaskMetadata(repoPath, task.id, (metadata) => {
       if (byPerson) delete metadata.hook_runs_in_a_row;
-      if (!arrives) return;
+      if (!arrivesHere) return;
       metadata.status = columnId;
       metadata.entered_column_at_unix = nowUnix();
     });
   }
   renumberColumnTasks(repoPath, others);
+}
+
+/** Cards column by column, left to right, each column in its own order. */
+function sortTasksInBoardOrder(tasks: StoredTask[], columnIds: string[]): StoredTask[] {
+  return columnIds.flatMap((columnId) => sortColumnTasks(tasks, columnId));
 }
 
 function renumberColumnTasks(repoPath: string, orderedIds: string[]): void {

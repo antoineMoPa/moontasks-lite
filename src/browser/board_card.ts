@@ -12,6 +12,7 @@ import { describeRunHover, renderRunDot } from "./run_activity.js";
 import { createElement, describeTrackerId, editTextInPlace, showError, showMenu } from "./dom_helpers.js";
 import { renderHookMark, renderHooksStoppedNote } from "./hooks/hook_pills.js";
 import { renderCloseMark, renderConfirmingCloseMark } from "./card_close_marks.js";
+import { applyCardClickToMarks, listMarkedTasksInBoardOrder, markOnlyTask } from "./board_marks.js";
 
 /** The column a card's menu finishes it in, by id as in moon (`MENU_FINISHES_IN`). */
 const FINISHED_COLUMN_ID = "done";
@@ -45,7 +46,7 @@ export function renderCard(board: BoardView, task: TaskCardView, state: BoardVie
   });
   const card = createElement(
     "article",
-    { class: `card${task.id === state.selectedTaskId ? " selected" : ""}`, draggable: "true" },
+    { class: `card${state.marks.marked.has(task.id) ? " selected" : ""}`, draggable: "true" },
     createElement("div", { class: "card-head" }, title, renderConfirmingCloseMark(
       "Delete this task",
       "delete",
@@ -61,12 +62,20 @@ export function renderCard(board: BoardView, task: TaskCardView, state: BoardVie
     createElement("div", { class: "card-footer" }, ...pills, createElement("span", { class: "spacer" }), tagsAction, renderStartButton(task, actions)),
   );
   card.dataset.taskId = task.id;
-  card.addEventListener("click", () => actions.openTaskPane(task.id));
+  card.addEventListener("click", (event) => {
+    const opensPane = applyCardClickToMarks(state.marks, task.id, event, () => listShownCardIdsOfColumn(card));
+    if (opensPane) actions.openTaskPane(task.id);
+    else actions.repaintMarks();
+  });
+  // Shift+click would select the cards' text on the way.
+  card.addEventListener("mousedown", (event) => {
+    if (event.shiftKey) event.preventDefault();
+  });
   card.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     showCardMenu(board, task, event, actions);
   });
-  attachCardDrag(card, task, state);
+  attachCardDrag(board, card, task, state);
   return card;
 }
 
@@ -83,20 +92,33 @@ function renderStartButton(task: TaskCardView, actions: BoardActions): HTMLEleme
   return start;
 }
 
-/** What is carried ends up marked, as in moon: the mark shows where it landed. */
-function attachCardDrag(card: HTMLElement, task: TaskCardView, state: BoardViewState): void {
+/** The ids of the cards the card's column shows, top to bottom: what the eye sees between two. */
+function listShownCardIdsOfColumn(card: HTMLElement): string[] {
+  const list = card.closest(".card-list");
+  if (!list) return [];
+  return [...list.querySelectorAll<HTMLElement>(".card")].map((other) => other.dataset.taskId ?? "");
+}
+
+/**
+ * What is carried ends up marked, as in moon: the mark shows where it landed. A drag from a
+ * card among several marked carries them all, as one run in the order the board had them.
+ */
+function attachCardDrag(board: BoardView, card: HTMLElement, task: TaskCardView, state: BoardViewState): void {
   card.addEventListener("dragstart", (event) => {
-    state.draggingTaskId = task.id;
-    state.selectedTaskId = task.id;
+    if (!state.marks.marked.has(task.id)) markOnlyTask(state.marks, task.id);
+    const carried = listMarkedTasksInBoardOrder(board, state.marks).map((marked) => marked.id);
+    state.draggingTaskIds = carried;
+    const carriedCards = [...document.querySelectorAll<HTMLElement>(".card")]
+      .filter((other) => carried.includes(other.dataset.taskId ?? ""));
     document.querySelectorAll(".card.selected").forEach((other) => other.classList.remove("selected"));
-    card.classList.add("selected");
-    event.dataTransfer?.setData("text/x-moontasks-task", task.id);
+    carriedCards.forEach((other) => other.classList.add("selected"));
+    event.dataTransfer?.setData("text/x-moontasks-task", carried.join("\n"));
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-    requestAnimationFrame(() => card.classList.add("dragging"));
+    requestAnimationFrame(() => carriedCards.forEach((other) => other.classList.add("dragging")));
   });
   card.addEventListener("dragend", () => {
-    state.draggingTaskId = null;
-    card.classList.remove("dragging");
+    state.draggingTaskIds = null;
+    document.querySelectorAll(".card.dragging").forEach((other) => other.classList.remove("dragging"));
     document.querySelector(".drop-marker")?.remove();
   });
 }

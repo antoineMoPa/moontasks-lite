@@ -23,6 +23,8 @@ export const api = {
   setTaskTags: (taskId: string, tags: string[]) => requestJson("PATCH", taskPath(taskId), { tags }),
   moveTask: (taskId: string, column: string, index: number) =>
     requestJson("POST", `${taskPath(taskId)}/move`, { column, index }),
+  moveTasks: (taskIds: string[], column: string, index: number) =>
+    requestJson("POST", "/api/tasks/move", { ids: taskIds, column, index }),
   readNotes: (taskId: string) => requestJson<{ notes: string }>("GET", `${taskPath(taskId)}/notes`),
   writeNotes: (taskId: string, notes: string) => requestJson("PUT", `${taskPath(taskId)}/notes`, { notes }),
   startRun: (taskId: string, agent: StartableAgent, prompt?: string) =>

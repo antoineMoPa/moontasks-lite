@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { buildAgentResumeArgs, buildAgentStartArgs } from "../agents/agent_runs.js";
 import { addColumnToBoard, readBoardConfig } from "./board_file.js";
 import { parseReviewFile } from "./reviews.js";
-import { createTaskFolder, listCardTasks, moveTaskToColumn, slugOfTitle, sortColumnTasks } from "./task_folders.js";
+import { createTaskFolder, listCardTasks, moveTaskToColumn, moveTasksToColumn, slugOfTitle, sortColumnTasks } from "./task_folders.js";
 import { findTaskDir, normalizeTag } from "./task_metadata.js";
 
 function createEmptyRepo(): string {
@@ -46,6 +46,21 @@ test("moving renumbers the column, and DONE takes arrivals at the top", () => {
   moveTaskToColumn(repo, a, "done", 5);
   assert.deepEqual(readColumnTitles(repo, "done"), ["a", "old"]);
   assert.deepEqual(readColumnTitles(repo, "todo"), ["c", "b"]);
+});
+
+test("marked cards move as one run, in the order the board had them", () => {
+  const repo = createEmptyRepo();
+  const a = createTaskFolder(repo, "a", "todo", "bottom");
+  createTaskFolder(repo, "b", "todo", "bottom");
+  const c = createTaskFolder(repo, "c", "todo", "bottom");
+  const x = createTaskFolder(repo, "x", "in_progress", "bottom");
+  createTaskFolder(repo, "y", "in_progress", "bottom");
+  moveTasksToColumn(repo, [c, a], "in_progress", 1);
+  assert.deepEqual(readColumnTitles(repo, "in_progress"), ["x", "a", "c", "y"]);
+  assert.deepEqual(readColumnTitles(repo, "todo"), ["b"]);
+  createTaskFolder(repo, "old", "done", "bottom");
+  moveTasksToColumn(repo, [x, c, a], "done", 9);
+  assert.deepEqual(readColumnTitles(repo, "done"), ["x", "a", "c", "old"]);
 });
 
 test("fields lite does not know survive a write", () => {

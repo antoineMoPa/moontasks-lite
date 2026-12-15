@@ -22,6 +22,7 @@ import {
   countColumnTasks,
   createTaskFolder,
   moveTaskToColumn,
+  moveTasksToColumn,
   readTaskNotes,
   renameTask,
   moveTaskFolderToDeleted,
@@ -161,6 +162,13 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[st
     ["PATCH", /^\/api\/tasks\/([^/]+)$/, ([id], body) => {
       if (typeof body.title === "string") renameTask(repoPath, id!, body.title);
       if (Array.isArray(body.tags)) setTaskTags(repoPath, id!, body.tags.filter((tag): tag is string => typeof tag === "string"));
+    }],
+    ["POST", /^\/api\/tasks\/move$/, (_, body) => {
+      const column = readString(body, "column");
+      const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+      if (!ids.length) throw new UserError("no tasks to move");
+      moveTasksToColumn(repoPath, ids, column, readNumber(body, "index"), true);
+      if (column === DONE_COLUMN_ID) for (const id of ids) runs.stopRunsOfTask(id);
     }],
     ["POST", /^\/api\/tasks\/([^/]+)\/move$/, ([id], body) => {
       const column = readString(body, "column");

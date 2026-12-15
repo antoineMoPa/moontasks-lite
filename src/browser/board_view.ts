@@ -6,6 +6,7 @@ import { renderCard } from "./board_card.js";
 import { createDayLineWalker, doesColumnDrawDayLines, renderColumnHeading, showNewColumnInput } from "./board_columns.js";
 import { attachColumnDrag } from "./column_drag.js";
 import { createElement, describeTrackerId, showError } from "./dom_helpers.js";
+import { clearBoardMarks, describeWorkOnMarked, dropMarksOfGoneTasks, listMarkedTasksInBoardOrder, type BoardMarks } from "./board_marks.js";
 import { renderBoardStrip } from "./hooks/hook_pills.js";
 import { updateHookEditor } from "./hooks/hook_editor.js";
 
@@ -24,12 +25,18 @@ export interface BoardActions {
   /** moon's board task `[start]`: a run that belongs to no card. */
   startRunOnBoardTask(agent: StartableAgent): void;
   refreshBoard(): void;
+  /** The marks changed: restyle the cards and the work-on button. */
+  repaintMarks(): void;
 }
 
 export interface BoardViewState {
   query: string;
+  /** The task whose pane is open. */
   selectedTaskId: string | null;
-  draggingTaskId: string | null;
+  /** The cards marked: one by a click, several by shift or ⌘/Ctrl clicks. */
+  marks: BoardMarks;
+  /** The cards a drag carries, in board order. */
+  draggingTaskIds: string[] | null;
   draggingColumnId: string | null;
 }
 
@@ -42,6 +49,8 @@ export function renderBoardView(
   state: BoardViewState,
   actions: BoardActions,
 ): void {
+  dropMarksOfGoneTasks(board, state.marks);
+  attachMarksClearOnBoardClick(container, state, actions);
   const scrollLeft = container.scrollLeft;
   const listScrolls = new Map(
     [...container.querySelectorAll<HTMLElement>(".card-list")].map((list) => [list.dataset.columnId, list.scrollTop]),
@@ -56,6 +65,64 @@ export function renderBoardView(
   for (const list of container.querySelectorAll<HTMLElement>(".card-list")) list.scrollTop = listScrolls.get(list.dataset.columnId) ?? 0;
   lockWheelScrollToOneAxis(container);
   renderFilterTally(board, state.query);
+  renderWorkOnMarkedButton(board, state, actions);
+}
+
+/** Restyle the cards after the marks changed, without rebuilding the board. */
+export function paintBoardMarks(container: HTMLElement, board: BoardView, state: BoardViewState, actions: BoardActions): void {
+  for (const card of container.querySelectorAll<HTMLElement>(".card")) {
+    card.classList.toggle("selected", state.marks.marked.has(card.dataset.taskId ?? ""));
+  }
+  renderWorkOnMarkedButton(board, state, actions);
+}
+
+/** moon: a click on the board beside the cards lets every mark go. */
+function attachMarksClearOnBoardClick(container: HTMLElement, state: BoardViewState, actions: BoardActions): void {
+  if (container.dataset.marksClear) return;
+  container.dataset.marksClear = "1";
+  container.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement;
+    if (!target.matches(".board, .column, .card-list") || state.marks.marked.size === 0) return;
+    clearBoardMarks(state.marks);
+    actions.repaintMarks();
+  });
+}
+
+/** moon's `[Work on these tasks]`, at the right of the filter while several cards are marked. */
+function renderWorkOnMarkedButton(board: BoardView, state: BoardViewState, actions: BoardActions): void {
+  const bar = findFilterInput()?.parentElement;
+  if (!bar) return;
+  let button = document.getElementById("work-on-marked") as HTMLButtonElement | null;
+  const marked = listMarkedTasksInBoardOrder(board, state.marks);
+  if (marked.length < 2) {
+    button?.remove();
+    return;
+  }
+  if (!button) {
+    button = createElement("button", {
+      id: "work-on-marked",
+      class: "work-on-marked",
+      title: "Make one task whose notes point at the marked tasks' folders",
+    }) as HTMLButtonElement;
+    bar.append(button);
+  }
+  button.textContent = "Work on these tasks";
+  button.onclick = () => void createWorkOnMarkedTask(board, marked, state, actions);
+}
+
+async function createWorkOnMarkedTask(board: BoardView, marked: TaskCardView[], state: BoardViewState, actions: BoardActions): Promise<void> {
+  const work = describeWorkOnMarked(board, marked);
+  if (!work) return;
+  try {
+    const { id } = await api.createTask(work.title, work.column, "top");
+    await api.writeNotes(id, work.notes);
+    // The card is on its way: a filter typed before it existed would hide it.
+    clearBoardFilter();
+    actions.refreshBoard();
+    actions.openTaskPane(id);
+  } catch (error) {
+    showError(error);
+  }
 }
 
 function renderColumn(board: BoardView, column: BoardColumn, index: number, state: BoardViewState, actions: BoardActions): HTMLElement {
@@ -120,7 +187,7 @@ function attachCardDropTarget(
     }) ?? null;
   };
   column.addEventListener("dragover", (event) => {
-    if (!state.draggingTaskId) return;
+    if (!state.draggingTaskIds) return;
     event.preventDefault();
     const marker = document.querySelector(".drop-marker") ?? createElement("div", { class: "drop-marker" });
     const after = findCardAfterPointer(event.clientY);
@@ -128,14 +195,14 @@ function attachCardDropTarget(
   });
   column.addEventListener("drop", (event) => {
     event.preventDefault();
-    const taskId = state.draggingTaskId;
-    state.draggingTaskId = null;
+    const taskIds = state.draggingTaskIds;
+    state.draggingTaskIds = null;
     document.querySelector(".drop-marker")?.remove();
-    if (!taskId) return;
+    if (!taskIds) return;
     const after = findCardAfterPointer(event.clientY);
-    const order = allCards.map((task) => task.id).filter((id) => id !== taskId);
+    const order = allCards.map((task) => task.id).filter((id) => !taskIds.includes(id));
     const index = after?.dataset.taskId ? order.indexOf(after.dataset.taskId) : order.length;
-    api.moveTask(taskId, columnId, index < 0 ? order.length : index).then(actions.refreshBoard, showError);
+    api.moveTasks(taskIds, columnId, index < 0 ? order.length : index).then(actions.refreshBoard, showError);
   });
 }
 

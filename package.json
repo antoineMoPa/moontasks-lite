@@ -9,6 +9,7 @@
   },
   "files": [
     "dist",
+    "desktop/bin",
     "!dist/**/*_tests.js",
     "!dist/**/*.map",
     "README.md"

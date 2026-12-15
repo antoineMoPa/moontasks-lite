@@ -9,9 +9,15 @@
   "enableServer": true,
   "enableNativeAPI": true,
   "tokenSecurity": "one-time",
-  "nativeAllowList": ["window.setMainMenu", "app.exit"],
+  "nativeAllowList": [
+    "window.setMainMenu",
+    "app.exit"
+  ],
   "dataLocation": "system",
-  "logging": { "enabled": false, "writeToLogFile": false },
+  "logging": {
+    "enabled": false,
+    "writeToLogFile": false
+  },
   "modes": {
     "window": {
       "title": "moontasks-lite",

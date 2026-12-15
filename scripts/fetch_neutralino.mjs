@@ -1,6 +1,6 @@
 // Neutralino's prebuilt window binaries, checked against pinned SHA-256 sums. Nothing compiles.
 //   node scripts/fetch_neutralino.mjs            this machine's binary into desktop/bin/ (dev)
-//   node scripts/fetch_neutralino.mjs --packages every binary into desktop/npm/<platform>/bin/ (publish)
+//   node scripts/fetch_neutralino.mjs --all      every platform's binary into desktop/bin/ (publish: one package carries them all)
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -48,12 +48,12 @@ function installVerifiedBinary(bins, suffix, destinationFolder) {
   return join(destinationFolder, name);
 }
 
-const forPackages = process.argv.includes("--packages");
+const forEveryPlatform = process.argv.includes("--all");
 const here = `${process.platform}-${process.arch}`;
-if (!forPackages && !BINARIES[here]) throw new Error(`no Neutralino window for ${here}: use --browser`);
+if (!forEveryPlatform && !BINARIES[here]) throw new Error(`no Neutralino window for ${here}: use --browser`);
 const bins = await downloadVerifiedZip();
-if (forPackages) {
+if (forEveryPlatform) {
   for (const suffix of Object.keys(BINARIES)) {
-    process.stdout.write(`${installVerifiedBinary(bins, suffix, join(root, "desktop", "npm", suffix, "bin"))}\n`);
+    process.stdout.write(`${installVerifiedBinary(bins, suffix, join(root, "desktop", "bin"))}\n`);
   }
 } else process.stdout.write(`${installVerifiedBinary(bins, here, join(root, "desktop", "bin"))}\n`);

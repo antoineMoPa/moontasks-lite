@@ -1,0 +1,361 @@
+// Types shared by the server and the browser. The on-disk shapes follow moon's own
+// (crates/moon_core/src/moontasks/store/folder.rs), so both apps read each other's files.
+
+export type ColumnEnd = "top" | "bottom";
+
+/** The order a column keeps by itself, as moon writes it in board.json. */
+export type ColumnSort = "alphabetical" | "numerical" | "newest_first" | "oldest_first";
+
+export interface BoardColumn {
+  id: string;
+  label: string;
+  arrivals?: ColumnEnd;
+  sort?: ColumnSort;
+  [unknownField: string]: unknown;
+}
+
+export interface BoardConfig {
+  columns: BoardColumn[];
+  [unknownField: string]: unknown;
+}
+
+export type AgentKind = "none" | "claude" | "codex" | "opencode" | "pi" | "minerve";
+export type ResourceKind = "shell" | "agent" | "file" | "visualization";
+
+/** One entry of `resources` in a task's metadata.json. */
+export interface TaskResource {
+  id: string;
+  kind: ResourceKind;
+  agent?: AgentKind;
+  file_path?: string;
+  terminal_id?: string | null;
+  terminal_owner?: number;
+  agent_session_id?: string | null;
+  name?: string;
+  started_at_unix: number;
+  /** The column heading or schedule name of the hook that started it, as moon writes it. */
+  started_by_hook?: string;
+  [unknownField: string]: unknown;
+}
+
+/** A task's metadata.json. Unknown fields are kept on every write. */
+export interface TaskMetadata {
+  title: string;
+  status?: string;
+  created_at_unix: number;
+  entered_column_at_unix?: number;
+  position?: number;
+  tags?: string[];
+  remote_task_tracker_url?: string;
+  resources?: TaskResource[];
+  appears_on?: string;
+  /** Runs hooks started on the card since a person last moved it (moon's loop guard). */
+  hook_runs_in_a_row?: number;
+  [unknownField: string]: unknown;
+}
+
+export type ReviewStatus = string;
+
+export interface ReviewView {
+  fileName: string;
+  status: ReviewStatus;
+  subject: string;
+  repo?: string;
+  branch?: string;
+  pr?: string;
+  commit?: string;
+}
+
+/** Where a run's shell is: in this server, in another moon on the machine, or gone. */
+export type RunState = "running_here" | "running_elsewhere" | "ended";
+
+export interface RunView {
+  id: string;
+  kind: ResourceKind;
+  agent: AgentKind;
+  name: string;
+  state: RunState;
+  terminalId: string | null;
+  startedAtUnix: number;
+  canResume: boolean;
+  /** Seconds since a running agent last printed; amber once it reaches AGENT_QUIET_SECS. */
+  quietForSecs: number | null;
+  /** The hook that started it: a column's heading or a schedule's name. */
+  startedByHook: string | null;
+}
+
+/** moon's amber dot: an agent this long without output waits on the person. */
+export const AGENT_QUIET_SECS = 10;
+
+/** A file on a card. `key` names it to the server; the server resolves it to a path. */
+export interface TaskFileView {
+  key: string;
+  name: string;
+  source: "linked" | "attached" | "folder";
+  /** Where it is on disk: the row's hover. */
+  absolutePath: string;
+}
+
+export interface TaskCardView {
+  id: string;
+  title: string;
+  column: string;
+  position: number;
+  tags: string[];
+  notesPreview: string;
+  enteredColumnAtUnix: number | null;
+  runs: RunView[];
+  files: TaskFileView[];
+  reviews: ReviewView[];
+  trackerUrl: string;
+  /** Hooks have started HOOK_RUNS_IN_A_ROW_CAP runs in a row on it, and stopped. */
+  hooksStopped: boolean;
+}
+
+/** The board's own task (moon's `board-task`): on no column, listed above the columns. */
+export interface BoardTaskView {
+  id: string;
+  title: string;
+  runs: RunView[];
+}
+
+export interface BoardView {
+  repoName: string;
+  repoPath: string;
+  columns: BoardColumn[];
+  tasks: TaskCardView[];
+  boardTask: BoardTaskView | null;
+  hooks: BoardHooks;
+}
+
+// ---- Hooks: moon's column hooks and schedules (crates/moon_core/src/moontasks/hooks.rs) ----
+
+/** How many runs hooks start on one card before they stop for it, until a person moves it. */
+export const HOOK_RUNS_IN_A_ROW_CAP = 5;
+
+/** The words a hook's `start:` may say, as moon's HOOK_STARTS. `shell` types the prompt as commands. */
+export const HOOK_STARTS = ["claude", "codex", "opencode", "pi", "minerve", "shell"] as const;
+export type HookStart = (typeof HOOK_STARTS)[number];
+
+export interface ColumnHook {
+  column: string;
+  start: HookStart;
+  /** A harness of the person's, named instead of one of moon's agents. Lite cannot start one. */
+  harness: string | null;
+  prompt: string;
+}
+
+export const SCHEDULE_EVERY = ["minute", "hour", "day", "weekdays"] as const;
+export type ScheduleEvery = (typeof SCHEDULE_EVERY)[number];
+
+export interface TimeOfDay {
+  hour: number;
+  minute: number;
+}
+
+export interface Schedule {
+  /** Its file's name: lower case words joined by dashes. */
+  name: string;
+  every: ScheduleEvery;
+  at: TimeOfDay;
+  start: HookStart;
+  harness: string | null;
+  prompt: string;
+}
+
+/** A hook's shell, which no card records, kept with what it printed. */
+export interface KeptHookRun {
+  id: string;
+  task_id: string;
+  task_title: string;
+  name: string;
+  hook_label: string;
+  started_at_unix: number;
+}
+
+export interface BoardHooks {
+  columns: ColumnHook[];
+  /** In the order of their names. */
+  schedules: Schedule[];
+  /** A line per hook file that could not be read: a hook that does not fire. */
+  unreadable: string[];
+  keptRuns: KeptHookRun[];
+}
+
+export type SaveHookRequest =
+  | { kind: "column"; hook: ColumnHook }
+  | { kind: "schedule"; schedule: Schedule; renamedFrom: string | null };
+
+export type RemoveHookRequest = { kind: "column"; column: string } | { kind: "schedule"; name: string };
+
+/** `[run now]`: a column's hook on `task` (else its top card), or a schedule on the board. */
+export type RunHookNowRequest =
+  | { kind: "column"; hook: ColumnHook; task: string | null }
+  | { kind: "schedule"; schedule: Schedule };
+
+export interface HookRunStarted {
+  taskId: string;
+  runId: string;
+  terminalId: string;
+}
+
+export type StartableAgent = "claude" | "codex" | "shell";
+
+export interface StartedRun {
+  runId: string;
+  terminalId: string;
+}
+
+/** Messages the browser sends on /pty/:id. */
+export type TerminalClientMessage =
+  | { type: "input"; data: string }
+  | { type: "resize"; cols: number; rows: number };
+
+/** Messages the server sends on /pty/:id, as JSON text frames. */
+export type TerminalServerMessage =
+  | { type: "output"; data: string }
+  | { type: "exit"; exitCode: number };
+
+/** Messages the server sends on /events. */
+/** `browser_rebuilt` is only sent by `npm run dev`, after the browser bundle changes. */
+export type BoardEventMessage =
+  | { type: "board_changed" }
+  | { type: "terminals_changed" }
+  | { type: "browser_rebuilt" };
+
+// ---- Review: a task's change as a diff, and comments on its lines ----
+
+export type DiffLineKind = "add" | "del" | "context";
+
+export interface DiffLine {
+  kind: DiffLineKind;
+  oldNumber: number | null;
+  newNumber: number | null;
+  text: string;
+}
+
+export interface DiffHunk {
+  /** Stable while the hunk's file and header stay the same. */
+  id: string;
+  header: string;
+  lines: DiffLine[];
+}
+
+export interface DiffFile {
+  path: string;
+  status: "added" | "deleted" | "modified" | "renamed";
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  hunks: DiffHunk[];
+  /** A move: where the file came from, or, on the deleted side, where it went. */
+  movedFrom?: string;
+  movedTo?: string;
+}
+
+export interface ReviewDiff {
+  repoLabel: string;
+  repoPath: string;
+  commit: string | null;
+  files: DiffFile[];
+}
+
+/** Where a comment went: nowhere yet, pasted into a running agent, or a fresh run's prompt. */
+export type CommentDispatch =
+  | { state: "draft" }
+  | { state: "sent"; to: string; atUnix: number }
+  | { state: "failed"; reason: string };
+
+export interface ReviewComment {
+  id: string;
+  path: string;
+  hunkId: string;
+  /** Inclusive indexes into the hunk's lines. */
+  firstLine: number;
+  lastLine: number;
+  /** The commented lines as a small patch, kept so the comment survives the diff changing. */
+  patchExcerpt: string;
+  /** The hunk's `@@` line, and the selected lines' text: what a fresh agent is told. */
+  header: string;
+  selection: string;
+  text: string;
+  resolved: boolean;
+  createdAtUnix: number;
+  dispatch: CommentDispatch;
+}
+
+/** One row of moon's submodule hub: the repo (path `.`) or a submodule, by its path under the repo. */
+export interface SubmoduleView {
+  name: string;
+  path: string;
+  changedFiles: number;
+  unpushedCommits: number;
+}
+
+export interface ReviewPageData {
+  task: { id: string; title: string } | null;
+  review: ReviewView | null;
+  diff: ReviewDiff;
+  comments: ReviewComment[];
+  runningAgents: Array<{ terminalId: string; name: string }>;
+}
+
+/** Where to send comments: a running agent's terminal, or a new run of an agent. */
+export type CommentTarget = { terminalId: string } | { agent: "claude" | "codex" };
+
+/**
+ * moon's palette history (palette_history.rs): one thing run from the palette, known by what
+ * it runs. Kept per project, oldest first, in ~/.moontasks-lite/palette-history.json.
+ */
+export type HistoryThing =
+  | { kind: "command"; action: string; title: string; description: string }
+  | { kind: "file"; repo_path: string; file_path: string }
+  | { kind: "line"; repo_path: string; file_path: string; line_number: number; text: string }
+  | { kind: "shell"; line: string }
+  | { kind: "quick_task"; task_id: string; title: string; agent: "claude" | "codex" };
+
+export interface HistoryEntry {
+  thing: HistoryThing;
+  ran_at_unix: number;
+}
+
+/** What the page adds: the entry just run, and the things it found gone, dropped with it. */
+export interface HistoryRecord {
+  entry: HistoryEntry;
+  gone: HistoryThing[];
+}
+
+/** A line of shell run from the palette with `!`: what it printed so far, `err` lines in red. */
+export interface ShellRunView {
+  id: string;
+  line: string;
+  busy: boolean;
+  lines: Array<{ text: string; err: boolean }>;
+}
+
+/** How many entries a project keeps: running a 101st drops the oldest. */
+export const HISTORY_KEPT = 100;
+
+/** Whether the two run the same thing, which makes them one entry. */
+export function isSameHistoryThing(a: HistoryThing, b: HistoryThing): boolean {
+  switch (a.kind) {
+    case "command": return b.kind === "command" && a.action === b.action;
+    case "file": return b.kind === "file" && a.repo_path === b.repo_path && a.file_path === b.file_path;
+    case "line":
+      return b.kind === "line" && a.repo_path === b.repo_path && a.file_path === b.file_path && a.line_number === b.line_number;
+    case "shell": return b.kind === "shell" && a.line === b.line;
+    case "quick_task": return b.kind === "quick_task" && a.task_id === b.task_id;
+  }
+}
+
+/**
+ * Add `record` to `history`, oldest first: the entry goes to the end, any earlier entry of the
+ * same thing and every gone thing come out, and the oldest past HISTORY_KEPT go.
+ */
+export function addRecordToHistory(history: HistoryEntry[], record: HistoryRecord): HistoryEntry[] {
+  const kept = history.filter(
+    (entry) => !isSameHistoryThing(entry.thing, record.entry.thing) && !record.gone.some((thing) => isSameHistoryThing(thing, entry.thing)),
+  );
+  kept.push(record.entry);
+  return kept.slice(Math.max(0, kept.length - HISTORY_KEPT));
+}

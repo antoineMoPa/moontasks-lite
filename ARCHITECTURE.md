@@ -1,0 +1,79 @@
+# moontasks-lite architecture
+
+- Server routes calls to Store and Agents.
+- Watcher tells pages when the board changes.
+- Browser draws the board.
+- The `.moontasks/` folder on disk holds all state, and moon shares it.
+
+## Ownership
+
+- **Server** (`src/server/`): CLI, repo lookup, HTTP API, WebSockets, access token, static files.
+- **Store** (`src/store/`): `.moontasks/` on disk: `board.json`, task folders, `metadata.json`,
+  `notes.md`, reviews. Only Store reads or writes these files.
+- **Watcher** (`src/watcher/`): watches `.moontasks/` and signals each settled change.
+- **Agents** (`src/agents/`): PTYs, agent commands, briefs and `llms/` docs, run records.
+- **Hooks** (`src/hooks/`): moon's column hooks and schedules: `.moontasks/hooks/` files, the
+  2 s runner, claims, `hooks.log`. Browser side in `src/browser/hooks/`.
+- **Browser** (`src/browser/`): board, task pane and terminal tabs (`@wterm/dom` + `@wterm/ghostty`).
+- `src/board_types.ts`: the types the server and browser share.
+
+## Runtime
+
+Board sync:
+
+- Every API read goes to disk, so the next read shows edits from moon, agents and hands.
+- Watcher debounces changes for 150 ms. Server then pushes `board_changed` on `/events`, and each
+  page refetches `/api/board`.
+- A 5 s poll covers file systems where recursive `fs.watch` misses events.
+- Store writes JSON to a temporary file, then renames it, so moon never reads half a file.
+- Writes keep the fields lite does not know (`hook_runs_in_a_row`, `sort`, ...).
+
+Agent runs:
+
+- Agents start each run in a login shell (`exec "$0" "$@"`), so the agent gets the person's PATH.
+- Each run is a `resources` entry with moon's field names, including `terminal_owner` (this
+  server's pid) and Claude's `agent_session_id`.
+- Run status: `running_here` while this server holds its PTY; `running_elsewhere` while another
+  live process (moon, for example) owns it; `ended` otherwise.
+- The PTY starts at the size the first terminal sends, or at 120×32 after 3 s.
+- Each PTY keeps the last 256 KB of output, so a reloaded page gets its screen back.
+
+Terminal wire:
+
+- `/pty/:id` sends JSON frames: `output` and `exit` from the server, `input` and `resize` from
+  the browser.
+- The browser loads the ghostty WASM from `/ghostty-vt.wasm` when it opens a terminal.
+
+## Integration constraints
+
+- The server listens on 127.0.0.1 only. The token from the URL becomes an HttpOnly SameSite=Strict
+  cookie. API calls and WebSockets also need a local `Host`, and WebSockets a local `Origin`.
+- Task ids must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`, so no path leaves `.moontasks/`.
+- Lite writes `llms/*.md` only when a file is missing, because moon's copy is the reference.
+
+## Limits
+
+- The server owns the PTYs, so restarting it ends them. Claude runs resume by session id.
+- Hooks fire in one process: the one named in `hooks/.watcher` (last focused page, moon or lite)
+  while it lives, else whichever claims the arrival or slot first under `hooks/.fired/`.
+- Lite starts hooks with claude, codex or shell only; a harness or another agent fails in the log.
+- Lite has no harnesses, MCP server, sub-tasks, DONE day lines or git-driven
+  review status: those stay in moon.
+
+## Desktop window (Neutralino)
+
+`npm run desktop` and `moontasks-lite` look for the window binary in this order:
+1. `MOONTASKS_LITE_SHELL=<path>`
+2. `desktop/bin/`, filled by `npm run fetch:neutralino` (downloads once, SHA-256 pinned in `scripts/fetch_neutralino.mjs`)
+3. the platform package `moontasks-lite-<os>-<arch>`
+
+Nothing compiles. In `npm run desktop`:
+- Board TS and CSS edits reload the page.
+- A content change to `desktop/neutralino.config.json` or `desktop/bootstrap/` relaunches the window, at most once per 3 s.
+- A change to `src/browser/desktop/` rebuilds the bootstrap for the next window start.
+
+How the window works:
+- `dist/desktop/bootstrap` sets the menu bar (Edit, Quit, Reload), then loads the board.
+- Only that first page can call Neutralino's API: its token is one-time, and only `window.setMainMenu` is allowed.
+- The board asks its own server to open links: another window for its own pages, the system browser for the rest.
+- Closing the window keeps the server and its agents running.

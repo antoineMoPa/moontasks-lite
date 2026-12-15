@@ -1,0 +1,294 @@
+// HTTP: the JSON API under /api/, the browser's files everywhere else.
+
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { answerDesktopRequest, readSafeNextPath } from "./desktop_routes.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { extname, join, normalize } from "node:path";
+import type { AgentRuns } from "../agents/agent_runs.js";
+import type { HookRunner } from "../hooks/hook_runner.js";
+import { buildHookRoutes } from "../hooks/hook_routes.js";
+import type { ColumnEnd, StartableAgent } from "../board_types.js";
+import {
+  addColumnToBoard,
+  removeColumnFromBoard,
+  setColumnSortOnBoard,
+  renameColumnOnBoard,
+  reorderBoardColumns,
+  UserError,
+} from "../store/board_file.js";
+import {
+  countColumnTasks,
+  createTaskFolder,
+  moveTaskToColumn,
+  readTaskNotes,
+  renameTask,
+  moveTaskFolderToDeleted,
+  setTaskTags,
+  writeTaskNotes,
+} from "../store/task_folders.js";
+import { linkRepoFileToTask, resolveTaskFilePath, unlinkTaskFile } from "../store/task_files.js";
+import { dismissReviewFile } from "../store/reviews.js";
+import { readTaskMetadata } from "../store/task_metadata.js";
+import { isRequestAuthorized } from "./access_token.js";
+import { answerFileRequest } from "./file_routes.js";
+import { buildReviewRoutes, type ApiHandler, type JsonBody } from "./review_routes.js";
+import { buildPaletteRoutes } from "./palette_routes.js";
+import { findRepoFiles, resolveRepoFilePath, searchRepoContents } from "../repo/repo_search.js";
+import { DONE_COLUMN_ID, readBoardSnapshot } from "./board_snapshot.js";
+import { isColumnSort } from "../store/column_sort.js";
+import { answerWebPaneRequest, serveWebPageFile, WEB_PAGE_PREFIX } from "./web_page_routes.js";
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".map": "application/json",
+};
+
+/** How a file on a card opens in the browser; anything else shows as text. */
+const FILE_CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".pdf": "application/pdf",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".json": "application/json; charset=utf-8",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".zip": "application/zip",
+};
+
+export interface HttpContext {
+  repoPath: string;
+  runs: AgentRuns;
+  hooks: HookRunner;
+  token: string;
+  port: number;
+  browserDir: string;
+}
+
+
+export function handleHttpRequest(context: HttpContext, request: IncomingMessage, response: ServerResponse): void {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  if (url.pathname.startsWith("/api/")) {
+    void answerApiRequest(context, request, response, url);
+    return;
+  }
+  if (url.pathname === "/" && url.searchParams.has("t")) {
+    // Trade the token in the opened URL for a same-site cookie, and drop it from the address bar.
+    if (!isRequestAuthorized(request, context.token, context.port)) return sendText(response, 403, "wrong token");
+    response.writeHead(302, {
+      "set-cookie": `moontasks_token=${context.token}; HttpOnly; SameSite=Strict; Path=/`,
+      // A desktop window opened on another page of the board: `next` is a path here.
+      location: readSafeNextPath(url.searchParams.get("next")),
+    });
+    response.end();
+    return;
+  }
+  if (url.pathname.startsWith(WEB_PAGE_PREFIX)) return serveWebPageFile(context, request, response, url.pathname);
+  serveBrowserFile(context.browserDir, url.pathname, response);
+}
+
+async function answerApiRequest(
+  context: HttpContext,
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+): Promise<void> {
+  if (!isRequestAuthorized(request, context.token, context.port)) return sendJson(response, 403, { error: "not authorized" });
+  if (answerFileRequest(context.repoPath, request, response, url)) return;
+  if (answerWebPaneRequest(context, request, response, url)) return;
+  if (answerDesktopRequest(context, request, response, url)) return;
+  const fileMatch = /^\/api\/tasks\/([^/]+)\/file$/.exec(url.pathname);
+  if (request.method === "GET" && fileMatch?.[1]) {
+    return serveTaskFile(context.repoPath, decodeURIComponent(fileMatch[1]), url.searchParams.get("key") ?? "", response);
+  }
+  if (request.method === "GET" && url.pathname === "/api/repo/file") {
+    try {
+      const path = resolveRepoFilePath(context.repoPath, url.searchParams.get("path") ?? "", url.searchParams.has("ignored"));
+      response.writeHead(200, {
+        "content-type": FILE_CONTENT_TYPES[extname(path).toLowerCase()] ?? "text/plain; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts allow-popups allow-downloads",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+      });
+      response.end(readFileSync(path));
+    } catch (error) {
+      sendText(response, error instanceof UserError ? 404 : 500, error instanceof Error ? error.message : "error");
+    }
+    return;
+  }
+  const routes = buildApiRoutes(context);
+  const method = request.method ?? "GET";
+  for (const [routeMethod, pattern, handler] of routes) {
+    if (routeMethod !== method) continue;
+    const match = pattern.exec(url.pathname);
+    if (!match) continue;
+    try {
+      const body = method === "GET" ? {} : await readJsonBody(request);
+      const result = handler(match.slice(1).map(decodeURIComponent), body, url);
+      return sendJson(response, 200, result ?? { ok: true });
+    } catch (error) {
+      if (error instanceof UserError) return sendJson(response, 400, { error: error.message });
+      console.error(error);
+      return sendJson(response, 500, { error: "internal error" });
+    }
+  }
+  sendJson(response, 404, { error: "no such route" });
+}
+
+function buildApiRoutes({ repoPath, runs, hooks }: HttpContext): Array<[string, RegExp, ApiHandler]> {
+  return [
+    ["GET", /^\/api\/board$/, () => readBoardSnapshot(repoPath, runs)],
+    ["POST", /^\/api\/tasks$/, (_, body) => ({
+      id: createTaskFolder(repoPath, readString(body, "title"), readString(body, "column"), readEnd(body)),
+    })],
+    ["PATCH", /^\/api\/tasks\/([^/]+)$/, ([id], body) => {
+      if (typeof body.title === "string") renameTask(repoPath, id!, body.title);
+      if (Array.isArray(body.tags)) setTaskTags(repoPath, id!, body.tags.filter((tag): tag is string => typeof tag === "string"));
+    }],
+    ["POST", /^\/api\/tasks\/([^/]+)\/move$/, ([id], body) => {
+      const column = readString(body, "column");
+      moveTaskToColumn(repoPath, id!, column, readNumber(body, "index"), true);
+      if (column === DONE_COLUMN_ID) runs.stopRunsOfTask(id!);
+    }],
+    ["POST", /^\/api\/tasks\/([^/]+)\/files$/, ([id], body) => linkRepoFileToTask(repoPath, id!, readString(body, "path"))],
+    ["DELETE", /^\/api\/tasks\/([^/]+)\/files$/, ([id], _, url) => unlinkTaskFile(repoPath, id!, url.searchParams.get("key") ?? "")],
+    ["DELETE", /^\/api\/reviews\/([^/]+)\/([^/]+)$/, ([status, fileName]) => dismissReviewFile(repoPath, status!, fileName!)],
+    ["GET", /^\/api\/tasks\/([^/]+)\/notes$/, ([id]) => ({ notes: readTaskNotes(repoPath, id!) })],
+    ["PUT", /^\/api\/tasks\/([^/]+)\/notes$/, ([id], body) => writeTaskNotes(repoPath, id!, readString(body, "notes", true))],
+    ["POST", /^\/api\/shells$/, (_params, body) => runs.startRepoShell(typeof body.repo === "string" ? body.repo : ".")],
+    ["POST", /^\/api\/tasks\/([^/]+)\/runs$/, ([id], body) => runs.startRunOnTask(id!, readAgent(body), typeof body.prompt === "string" && body.prompt.trim() ? body.prompt : undefined)],
+    ["DELETE", /^\/api\/tasks\/([^/]+)\/runs\/([^/]+)$/, ([id, runId]) => runs.removeRunOfTask(id!, runId!)],
+    ["POST", /^\/api\/tasks\/([^/]+)\/runs\/([^/]+)\/resume$/, ([id, runId]) => runs.resumeRunOfTask(id!, runId!)],
+    ["PATCH", /^\/api\/tasks\/([^/]+)\/runs\/([^/]+)$/, ([id, runId], body) => runs.renameRunOfTask(id!, runId!, readString(body, "name"))],
+    ["POST", /^\/api\/terminals\/([^/]+)\/stop$/, ([terminalId]) => runs.stopTerminal(terminalId!)],
+    ["POST", /^\/api\/columns$/, (_, body) =>
+      addColumnToBoard(repoPath, readString(body, "label"), typeof body.at === "number" ? body.at : undefined)],
+    ["DELETE", /^\/api\/tasks\/([^/]+)$/, ([id]) => deleteTaskAndStopRuns(repoPath, runs, id!)],
+    ["PUT", /^\/api\/columns\/order$/, (_, body) => {
+      const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+      reorderBoardColumns(repoPath, ids);
+    }],
+    ["PATCH", /^\/api\/columns\/([^/]+)$/, ([id], body) => {
+      if ("sort" in body) {
+        if (body.sort !== null && !isColumnSort(body.sort)) throw new UserError("sort must be alphabetical, numerical, newest_first, oldest_first or null");
+        setColumnSortOnBoard(repoPath, id!, body.sort);
+      }
+      if ("label" in body) renameColumnOnBoard(repoPath, id!, readString(body, "label"));
+    }],
+    ...buildReviewRoutes(repoPath, runs),
+    ...buildPaletteRoutes(repoPath),
+    ...buildHookRoutes(repoPath, hooks),
+    ["GET", /^\/api\/repo\/files$/, (_, __, url) => ({ files: findRepoFiles(repoPath, url.searchParams.get("q") ?? "", 50, url.searchParams.has("ignored")) })],
+    ["GET", /^\/api\/repo\/contents$/, (_, __, url) => ({ matches: searchRepoContents(repoPath, url.searchParams.get("q") ?? "", url.searchParams.has("ignored")) })],
+    ["DELETE", /^\/api\/columns\/([^/]+)$/, ([id]) => {
+      if (countColumnTasks(repoPath, id!) > 0) throw new UserError("move its cards out first");
+      removeColumnFromBoard(repoPath, id!);
+    }],
+  ];
+}
+
+/** Delete as moon does: the task's shells and agents stop, and its folder goes to `.deleted/`. */
+function deleteTaskAndStopRuns(repoPath: string, runs: AgentRuns, taskId: string): void {
+  const metadata = readTaskMetadata(repoPath, taskId);
+  if (!metadata) throw new UserError(`no task ${taskId}`);
+  for (const run of runs.describeTaskRuns(metadata.resources ?? [])) {
+    if (run.state === "running_here" && run.terminalId) runs.stopTerminal(run.terminalId);
+  }
+  moveTaskFolderToDeleted(repoPath, taskId);
+}
+
+/**
+ * A file on a card, opened in a browser tab. Sandboxed: an HTML attachment runs in an opaque
+ * origin, so its scripts cannot reach this API with the page's cookie.
+ */
+function serveTaskFile(repoPath: string, taskId: string, key: string, response: ServerResponse): void {
+  try {
+    const metadata = readTaskMetadata(repoPath, taskId);
+    if (!metadata) throw new UserError(`no task ${taskId}`);
+    const path = resolveTaskFilePath(repoPath, taskId, metadata, key);
+    response.writeHead(200, {
+      "content-type": FILE_CONTENT_TYPES[extname(path).toLowerCase()] ?? "text/plain; charset=utf-8",
+      "content-security-policy": "sandbox allow-scripts allow-popups allow-downloads",
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-store",
+    });
+    response.end(readFileSync(path));
+  } catch (error) {
+    sendText(response, error instanceof UserError ? 404 : 500, error instanceof Error ? error.message : "error");
+  }
+}
+
+function serveBrowserFile(browserDir: string, pathname: string, response: ServerResponse): void {
+  const relative = pathname === "/" ? "index.html" : pathname === "/review" ? "review.html" : normalize(decodeURIComponent(pathname)).replace(/^[/\\]+/, "");
+  const path = join(browserDir, relative);
+  if (!path.startsWith(browserDir) || !existsSync(path) || !statSync(path).isFile()) {
+    return sendText(response, 404, "not found");
+  }
+  response.writeHead(200, {
+    "content-type": CONTENT_TYPES[extname(path)] ?? "application/octet-stream",
+    "cache-control": "no-cache",
+  });
+  response.end(readFileSync(path));
+}
+
+async function readJsonBody(request: IncomingMessage): Promise<JsonBody> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new UserError("request too large");
+    chunks.push(chunk as Buffer);
+  }
+  if (size === 0) return {};
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as JsonBody;
+  } catch {
+    // fall through
+  }
+  throw new UserError("the body must be a JSON object");
+}
+
+function readString(body: JsonBody, key: string, allowEmpty = false): string {
+  const value = body[key];
+  if (typeof value !== "string" || (!allowEmpty && !value.trim())) throw new UserError(`${key} is required`);
+  return value;
+}
+
+function readNumber(body: JsonBody, key: string): number {
+  const value = body[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new UserError(`${key} must be a number`);
+  return value;
+}
+
+function readEnd(body: JsonBody): ColumnEnd {
+  return body.end === "bottom" ? "bottom" : "top";
+}
+
+function readAgent(body: JsonBody): StartableAgent {
+  const agent = body.agent;
+  if (agent === "claude" || agent === "codex" || agent === "shell") return agent;
+  throw new UserError("agent must be claude, codex or shell");
+}
+
+function sendJson(response: ServerResponse, status: number, value: unknown): void {
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  response.end(JSON.stringify(value));
+}
+
+function sendText(response: ServerResponse, status: number, text: string): void {
+  response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  response.end(text);
+}

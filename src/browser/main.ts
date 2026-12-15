@@ -1,0 +1,317 @@
+// The page: moon's frames workspace, with the board in the first frame and task panes and
+// terminals beside it.
+
+import "@wterm/dom/css";
+import type { BoardEventMessage, BoardView, RunView, StartableAgent, TaskCardView } from "../board_types.js";
+import { api, OPEN_SHELL_EVENT, openSocket } from "./api_client.js";
+import { renderBoardView, type BoardActions, type BoardViewState, type TaskRef } from "./board_view.js";
+import "./hooks/hooks.css";
+import { createElement, showError } from "./dom_helpers.js";
+import { createTaskPane, type TaskPane } from "./task_pane.js";
+import { createTerminalTab, type TerminalTab } from "./terminal_tab.js";
+import { installCommandPalette } from "./command_palette.js";
+import { FramesLayout, type Id } from "./frames/frames_layout.js";
+import { FramesView, type FramePane } from "./frames/frames_view.js";
+import "./frames/frames.css";
+import { installFileTabs } from "./files/file_tabs.js";
+import { installWebPanes } from "./web_pane.js";
+import { installReviewPanes } from "./review_pane.js";
+import { installDesktopWindow } from "./desktop_window.js";
+
+type Tab =
+  | { key: string; kind: "task"; taskId: string; pane: TaskPane; frameId: Id }
+  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; label: string; terminal: TerminalTab; frameId: Id }
+  | { key: string; kind: "shell"; terminalId: string; terminal: TerminalTab; frameId: Id };
+
+const boardElement = document.getElementById("board")!;
+const workspace = document.getElementById("workspace")!;
+const filterInput = document.getElementById("filter") as HTMLInputElement;
+const repoName = document.getElementById("repo-name")!;
+
+let board: BoardView | null = null;
+let refreshQueued = false;
+const tabs: Tab[] = [];
+const viewState: BoardViewState = { query: "", selectedTaskId: null, draggingTaskId: null, draggingColumnId: null };
+
+const actions: BoardActions = {
+  openTaskPane: (taskId) => openTaskTab(taskId),
+  openRunTerminal: (task, run) => openRunTerminalTab(task, run),
+  startRunOnTask: (task, agent) => startRunInTab(task, agent),
+  startRunOnBoardTask: (agent) => startRunInTab({ id: "board-task", title: "board" }, agent),
+  refreshBoard: () => void refreshBoard(),
+};
+
+// moon fires a board's hooks in the window last focused on it: this page, while it has focus.
+const noteWindowFocus = (focused: boolean) => void api.noteWindowFocus(focused).catch(() => undefined);
+window.addEventListener("focus", () => noteWindowFocus(true));
+window.addEventListener("blur", () => noteWindowFocus(false));
+if (document.hasFocus()) noteWindowFocus(true);
+
+// The workspace: moon's frames. The board is the first frame's tab and cannot close; task
+// panes and terminals open in a frame at its right, and tabs drag anywhere to split.
+const layout = new FramesLayout<FramePane>();
+const boardPaneElement = createElement("div", { class: "board-pane" }, boardElement);
+layout.addPane(layout.findPrimaryFrame(), { title: "moontasks", element: boardPaneElement, closable: false });
+const frames = new FramesView(workspace, layout, {
+  requestNewTab: (frame) => openRepoShellTab(frame),
+  describeEmptyFrame: () => "⌘K to execute a command",
+});
+frames.renderWorkspace();
+let sideFrame: Id | null = null;
+
+/** Opens a pane in the side frame (the last one a pane opened in), or a new right column. */
+function openSidePane(payload: FramePane): Id {
+  const id = sideFrame !== null && layout.frames.has(sideFrame) && sideFrame !== layout.findPrimaryFrame()
+    ? layout.addPane(sideFrame, payload)
+    : layout.addPaneAgainstEdge("right", 0.48, payload);
+  sideFrame = layout.findFrameOfPane(id);
+  frames.renderWorkspace();
+  return id;
+}
+
+async function refreshBoard(): Promise<void> {
+  // A drag in progress keeps the board it started on; the drop refreshes it.
+  if (viewState.draggingTaskId || viewState.draggingColumnId) {
+    refreshQueued = true;
+    return;
+  }
+  try {
+    board = await api.fetchBoard();
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  // The brand already says moontasks: name the repo only when it is another one.
+  repoName.textContent = board.repoName === "moontasks" ? "" : board.repoName;
+  document.title = `${board.repoName} · moontasks`;
+  renderBoardView(boardElement, board, viewState, actions);
+  let retitled = false;
+  for (const tab of tabs) {
+    if (tab.kind === "terminal") {
+      retitled = retitleTerminalTab(tab, board) || retitled;
+      continue;
+    }
+    if (tab.kind !== "task") continue;
+    tab.pane.updateTaskPane(board);
+    const payload = layout.panes.get(tab.frameId);
+    const title = describeTaskTabTitle(tab.taskId);
+    if (payload && payload.title !== title) {
+      payload.title = title;
+      retitled = true;
+    }
+  }
+  if (retitled) frames.renderWorkspace();
+}
+
+/** A renamed run, or a renamed task, renames its terminal's tab. */
+function retitleTerminalTab(tab: Extract<Tab, { kind: "terminal" }>, current: BoardView): boolean {
+  const task = current.tasks.find((candidate) => candidate.id === tab.taskId);
+  const run = task?.runs.find((candidate) => candidate.id === tab.runId);
+  const payload = layout.panes.get(tab.frameId);
+  if (!task || !run || !payload) return false;
+  const label = describeTerminalTabTitle(task, run);
+  if (payload.title === label) return false;
+  tab.label = payload.title = label;
+  payload.renameText = run.name;
+  payload.hover = `${label} (closing the tab keeps it running)`;
+  return true;
+}
+
+function describeTerminalTabTitle(task: TaskRef, run: RunView): string {
+  return `${run.name} - ${task.title}`;
+}
+
+function describeTaskTabTitle(taskId: string): string {
+  return `Task - ${board?.tasks.find((task) => task.id === taskId)?.title ?? taskId}`;
+}
+
+function openTaskTab(taskId: string): void {
+  viewState.selectedTaskId = taskId;
+  const key = `task:${taskId}`;
+  const open = tabs.find((tab) => tab.key === key);
+  if (open) frames.focusFramePane(open.frameId);
+  else {
+    // One task pane at a time, as a click on a card replaces the card that was marked.
+    const previous = tabs.find((tab) => tab.kind === "task");
+    if (previous) sideFrame = layout.findFrameOfPane(previous.frameId) ?? sideFrame;
+    if (previous) frames.closeFramePane(previous.frameId);
+    const pane = createTaskPane(taskId, actions);
+    if (board) pane.updateTaskPane(board);
+    const tab: Tab = { key, kind: "task", taskId, pane, frameId: 0 };
+    tab.frameId = openSidePane({
+      title: describeTaskTabTitle(taskId),
+      element: pane.element,
+      closable: true,
+      onPaneClosed: () => forgetTab(key),
+    });
+    tabs.push(tab);
+  }
+  if (board) renderBoardView(boardElement, board, viewState, actions);
+}
+
+function openRunTerminalTab(task: TaskRef, run: RunView): void {
+  if (!run.terminalId) return;
+  const key = `terminal:${run.terminalId}`;
+  const open = tabs.find((tab) => tab.key === key);
+  if (open) return frames.focusFramePane(open.frameId);
+  const terminal = createTerminalTab(run.terminalId, () => void refreshBoard());
+  const label = describeTerminalTabTitle(task, run);
+  const tab: Tab = { key, kind: "terminal", terminalId: run.terminalId, taskId: task.id, runId: run.id, label, terminal, frameId: 0 };
+  tab.frameId = openSidePane({
+    title: label,
+    renameText: run.name,
+    onPaneRenamed: (name) => api.renameRun(task.id, run.id, name).then(() => refreshBoard(), showError),
+    element: terminal.element,
+    closable: true,
+    hover: `${label} (closing the tab keeps it running)`,
+    setPaneVisible: (visible) => terminal.setTerminalVisible(visible),
+    onPaneClosed: () => {
+      terminal.disposeTerminal();
+      forgetTab(key);
+    },
+  });
+  tabs.push(tab);
+}
+
+let repoShellCount = 0;
+document.addEventListener(OPEN_SHELL_EVENT, (event) => {
+  const repo = (event as CustomEvent<{ repo: string }>).detail?.repo ?? ".";
+  openRepoShellTab(layout.activeFrame, repo);
+});
+const MIN_COLUMN_WIDTH_PX = 320;
+const NEW_SHELL_SHARE = 0.35;
+
+/** moon's "+": a shell at the repo root, in a 35% right column while the workspace is one
+ * frame wide enough for both halves (workspace.rs:218), else another tab of that frame. */
+function openRepoShellTab(frame: Id, repo = "."): void {
+  api.startRepoShell(repo).then(({ terminalId }) => {
+    const key = `shell:${terminalId}`;
+    const terminal = createTerminalTab(terminalId, () => undefined);
+    repoShellCount += 1;
+    const payload: FramePane = {
+      title: repo === "." ? `Shell - ${repoShellCount}` : `Shell - ${repo}`,
+      element: terminal.element,
+      closable: true,
+      hover: `a shell at ${repo === "." ? "the repo root" : repo} (closing the tab keeps it running)`,
+      setPaneVisible: (visible) => terminal.setTerminalVisible(visible),
+      onPaneClosed: () => {
+        terminal.disposeTerminal();
+        forgetTab(key);
+      },
+    };
+    const width = workspace.getBoundingClientRect().width;
+    const fits = width * NEW_SHELL_SHARE >= MIN_COLUMN_WIDTH_PX && width * (1 - NEW_SHELL_SHARE) >= MIN_COLUMN_WIDTH_PX;
+    const frameId = layout.frames.size === 1 && fits
+      ? layout.addPaneAgainstEdge("right", NEW_SHELL_SHARE, payload)
+      : layout.addPane(frame, payload);
+    frames.renderWorkspace();
+    tabs.push({ key, kind: "shell", terminalId, terminal, frameId });
+  }, showError);
+}
+
+function startRunInTab(task: TaskRef, agent: StartableAgent): void {
+  api.startRun(task.id, agent).then(async ({ runId, terminalId }) => {
+    await refreshBoard();
+    const runs = task.id === board?.boardTask?.id ? board.boardTask.runs : board?.tasks.find((candidate) => candidate.id === task.id)?.runs;
+    const run = runs?.find((candidate) => candidate.id === runId);
+    openRunTerminalTab(task, run ?? {
+      id: runId, kind: agent === "shell" ? "shell" : "agent", agent: agent === "shell" ? "none" : agent,
+      name: agent, state: "running_here", terminalId, startedAtUnix: Date.now() / 1000, canResume: false, quietForSecs: null,
+      startedByHook: null,
+    });
+  }, showError);
+}
+
+function forgetTab(key: string): void {
+  const index = tabs.findIndex((tab) => tab.key === key);
+  if (index < 0) return;
+  const [tab] = tabs.splice(index, 1);
+  if (tab?.kind === "task" && viewState.selectedTaskId === tab.taskId) {
+    viewState.selectedTaskId = null;
+    if (board) renderBoardView(boardElement, board, viewState, actions);
+  }
+}
+
+function listenForBoardEvents(): void {
+  const socket = openSocket("/events");
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as BoardEventMessage;
+    if (message.type === "browser_rebuilt") {
+      reloadingForRebuild = true;
+      location.reload();
+    }
+    else void refreshBoard();
+  });
+  // The server went away (restart): try again, and refetch once it is back.
+  socket.addEventListener("close", () => setTimeout(() => {
+    listenForBoardEvents();
+    void refreshBoard();
+  }, 2000));
+}
+
+filterInput.addEventListener("input", () => {
+  viewState.query = filterInput.value;
+  if (board) renderBoardView(boardElement, board, viewState, actions);
+});
+// moon's ⌘W closes the active frame's tab. A browser tab keeps ⌘W/Ctrl+W for itself and
+// never sends it to the page; an installed app window may. Alt+W always reaches the page.
+// moon's ⌘T opens a shell tab in the active frame (Action::NewShellTab). Like ⌘W, a browser
+// keeps ⌘T for itself; an app window (Neutralino/Tauri) passes it on. Alt+T always works.
+window.addEventListener("keydown", (event) => {
+  const newShellChord = event.code === "KeyT" && !event.shiftKey &&
+    ((event.altKey && !event.metaKey && !event.ctrlKey) || ((event.metaKey || event.ctrlKey) && !event.altKey));
+  if (!newShellChord) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openRepoShellTab(layout.activeFrame);
+}, true);
+window.addEventListener("keydown", (event) => {
+  const closeChord = event.code === "KeyW" && !event.shiftKey &&
+    ((event.altKey && !event.metaKey && !event.ctrlKey) || ((event.metaKey || event.ctrlKey) && !event.altKey));
+  if (!closeChord) return;
+  event.preventDefault();
+  event.stopPropagation();
+  frames.closeActiveFrameTab();
+}, true);
+// When ⌘W does reach the browser, ask before the page goes with its open tabs.
+let reloadingForRebuild = false;
+window.addEventListener("beforeunload", (event) => {
+  if (reloadingForRebuild || !frames.hasClosableFrameTabs()) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "f" && !(document.activeElement instanceof HTMLTextAreaElement) && !document.activeElement?.closest(".terminal-tab")) {
+    event.preventDefault();
+    filterInput.focus();
+  }
+  if (event.key === "Escape" && document.activeElement === filterInput) {
+    filterInput.value = viewState.query = "";
+    filterInput.blur();
+    if (board) renderBoardView(boardElement, board, viewState, actions);
+  }
+});
+document.addEventListener("dragend", () => {
+  if (refreshQueued) {
+    refreshQueued = false;
+    setTimeout(() => void refreshBoard());
+  }
+});
+
+installCommandPalette({
+  readBoard: () => board,
+  readSelectedTask: () => board?.tasks.find((task) => task.id === viewState.selectedTaskId) ?? null,
+  openTaskPane: (taskId) => openTaskTab(taskId),
+  openRunTerminal: (task, run) => openRunTerminalTab(task, run),
+  startRunOnTask: (task, agent) => startRunInTab(task, agent),
+  refreshBoard: () => void refreshBoard(),
+  focusFilter: () => filterInput.focus(),
+  showNewColumnInput: () => document.querySelector<HTMLElement>(".add-column")?.click(),
+});
+installFileTabs({ layout, frames, openSidePane });
+installWebPanes({ layout, frames, openSidePane });
+installReviewPanes({ layout, frames, openSidePane });
+installDesktopWindow();
+void refreshBoard();
+listenForBoardEvents();

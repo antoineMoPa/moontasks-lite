@@ -1,0 +1,219 @@
+// Web panes: moon's webview_pane as an iframe in a frame tab at the right. It shows an HTML
+// file (a task's attachment, a repo page) or a local dev server a terminal printed. The header
+// says where the page is, reloads it, and opens it in the browser, as moon's [open in browser].
+//
+// The iframe is sandboxed. Our own pages (`/web-page/...`) never get allow-same-origin, so an
+// attached page cannot call the API with the person's cookie; the server also serves them with
+// a CSP sandbox. Another origin (a dev server on another port) keeps its own origin, as it
+// would in a browser tab.
+
+import { createElement, showError } from "./dom_helpers.js";
+import type { FramesLayout, Id } from "./frames/frames_layout.js";
+import type { FramePane, FramesView } from "./frames/frames_view.js";
+import { OPEN_FILE_EVENT, openFileInTab, type OpenFileRequest } from "./files/file_opening.js";
+import "./web_pane.css";
+
+const OPEN_WEB_PAGE_EVENT = "moontasks:open-web-page";
+const SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals";
+
+interface OpenWebPageRequest {
+  url: string;
+  title: string;
+  /** A repo file: the header offers [edit file]. */
+  repoPath?: string;
+}
+
+interface FramingVerdict {
+  framable: boolean;
+  reason?: string;
+}
+
+export interface WebPanesHost {
+  layout: FramesLayout<FramePane>;
+  frames: FramesView;
+  openSidePane(payload: FramePane): Id;
+}
+
+/** Open a page in a web pane at the right, or bring its tab forward if it is already open. */
+export function openWebPane(url: string, title: string): void {
+  dispatchWebPageRequest({ url, title });
+}
+
+function dispatchWebPageRequest(request: OpenWebPageRequest): void {
+  document.dispatchEvent(new CustomEvent<OpenWebPageRequest>(OPEN_WEB_PAGE_EVENT, { detail: request }));
+}
+
+/** A web page is attached to be seen: .html and .htm open in a web pane. */
+export function isWebPageName(name: string): boolean {
+  return /\.html?$/i.test(name);
+}
+
+/** A task's HTML file, through its folder URL so the pictures beside it load. */
+export function openTaskFileInWebPane(taskId: string, key: string, name: string): void {
+  void fetchWebPageUrl(`task=${encodeURIComponent(taskId)}&key=${encodeURIComponent(key)}`)
+    .then((url) => openWebPane(url, name), showError);
+}
+
+/** A repo HTML file, with [edit file] in its header. */
+export function openRepoFileInWebPane(path: string): void {
+  void fetchWebPageUrl(`path=${encodeURIComponent(path)}`)
+    .then((url) => dispatchWebPageRequest({ url, title: path.split("/").pop() ?? path, repoPath: path }), showError);
+}
+
+async function fetchWebPageUrl(query: string): Promise<string> {
+  const response = await fetch(`/api/web/page-url?${query}`);
+  const body = (await response.json()) as { url?: string; error?: string };
+  if (!response.ok || !body.url) throw new Error(body.error ?? `could not open the page (${response.status})`);
+  return body.url;
+}
+
+/**
+ * A card's or task pane's file link: an HTML file opens in a web pane. ⌘-, ctrl-, shift- and
+ * middle-clicks keep the link's browser tab, as the other file links do.
+ */
+export function openTaskHtmlFromClick(event: MouseEvent, taskId: string, file: { key: string; name: string }): void {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+  if (!isWebPageName(file.name)) return;
+  event.preventDefault();
+  openTaskFileInWebPane(taskId, file.key, file.name.split("/").pop() ?? file.name);
+}
+
+/** moon's rule for the webview: a page of this machine opens beside the work, others go out. */
+export function isLocalPageUrl(text: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "0.0.0.0" || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
+/** A link a terminal was clicked on: a local page in a web pane, anything else in the browser. */
+export function openTerminalLink(url: string): void {
+  if (isLocalPageUrl(url)) openWebPane(url, describeUrlTitle(url));
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function describeUrlTitle(text: string): string {
+  try {
+    const url = new URL(text);
+    return `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
+  } catch {
+    return text;
+  }
+}
+
+/** Our own origin must never be framed with allow-same-origin: it would reach the API. */
+function isOwnOrigin(text: string): boolean {
+  try {
+    const url = new URL(text, location.href);
+    if (url.origin === location.origin) return true;
+    return isLocalPageUrl(url.href) && url.port === location.port;
+  } catch {
+    return true;
+  }
+}
+
+interface WebTab {
+  url: string;
+  paneId: Id;
+}
+
+export function installWebPanes(host: WebPanesHost): void {
+  const tabs: WebTab[] = [];
+
+  const openWebPaneTab = ({ url, title, repoPath }: OpenWebPageRequest) => {
+    const open = tabs.find((tab) => tab.url === url);
+    if (open && host.layout.panes.has(open.paneId)) return host.frames.focusFramePane(open.paneId);
+    const tab: WebTab = { url, paneId: 0 };
+    tab.paneId = host.openSidePane({
+      title: `Web - ${title}`,
+      hover: url,
+      element: createWebPaneElement(url, repoPath),
+      closable: true,
+      onPaneClosed: () => tabs.splice(tabs.indexOf(tab), 1),
+    });
+    tabs.push(tab);
+  };
+
+  document.addEventListener(OPEN_WEB_PAGE_EVENT, (event) => openWebPaneTab((event as CustomEvent<OpenWebPageRequest>).detail));
+  // A repo .html asked for from the tree or the palette is a page to see: it goes to a web pane
+  // before the file tabs hear of it. [edit file] asks again with a line, which keeps the text.
+  window.addEventListener(OPEN_FILE_EVENT, (event) => {
+    const { path, line } = (event as CustomEvent<OpenFileRequest>).detail;
+    if (!path || line !== undefined || !isWebPageName(path)) return;
+    event.stopImmediatePropagation();
+    openRepoFileInWebPane(path.replace(/^\.?\/+/, ""));
+  }, true);
+}
+
+/** The pane: moon's header (where, [reload], [open in browser]) over the page. */
+function createWebPaneElement(url: string, repoPath?: string): HTMLElement {
+  const absolute = new URL(url, location.href).href;
+  const frame = createElement("iframe", { class: "web-pane-frame", title: absolute, referrerpolicy: "no-referrer" });
+  frame.setAttribute("sandbox", isOwnOrigin(absolute) ? SANDBOX : `${SANDBOX} allow-same-origin`);
+  const notice = createElement("div", { class: "web-pane-notice hidden" });
+  const openOutside = () => window.open(absolute, "_blank", "noopener,noreferrer");
+  const loadPage = () => {
+    notice.classList.add("hidden");
+    frame.classList.remove("hidden");
+    void checkPageFraming(absolute).then((verdict) => {
+      if (verdict.framable) {
+        frame.src = absolute;
+        return;
+      }
+      frame.classList.add("hidden");
+      frame.removeAttribute("src");
+      notice.replaceChildren(
+        createElement("div", {}, verdict.reason ?? "This page could not be shown here."),
+        createElement("div", { class: "web-pane-notice-buttons" },
+          createWebPaneButton("[open in browser]", "Open the page in a browser tab", openOutside),
+          createWebPaneButton("[reload]", "Try again", loadPage)),
+      );
+      notice.classList.remove("hidden");
+    });
+  };
+  const header = createElement("div", { class: "web-pane-header" },
+    createElement("span", { class: "web-pane-url", title: absolute }, repoPath ?? describeShownUrl(absolute)),
+    createElement("div", { class: "web-pane-buttons" },
+      repoPath ? createWebPaneButton("[edit file]", "Open the file as text", () => openFileInTab(repoPath, 1)) : null,
+      createWebPaneButton("[reload]", "Load the page again", () => {
+        frame.removeAttribute("src");
+        loadPage();
+      }),
+      createWebPaneButton("[open in browser]", "Open the page in a browser tab", openOutside)),
+  );
+  loadPage();
+  return createElement("div", { class: "web-pane" }, header, createElement("div", { class: "web-pane-body" }, frame, notice));
+}
+
+/** Our own folder URLs are long and say nothing: show the file's name; others show as typed. */
+function describeShownUrl(absolute: string): string {
+  const url = new URL(absolute);
+  if (url.origin === location.origin && url.pathname.startsWith("/web-page/")) {
+    return decodeURIComponent(url.pathname.split("/").pop() ?? url.pathname);
+  }
+  return absolute;
+}
+
+async function checkPageFraming(absolute: string): Promise<FramingVerdict> {
+  if (!isLocalPageUrl(absolute) || isOwnOrigin(absolute)) return { framable: true };
+  try {
+    const response = await fetch(`/api/web/frame-check?url=${encodeURIComponent(absolute)}`);
+    return (await response.json()) as FramingVerdict;
+  } catch {
+    return { framable: true };
+  }
+}
+
+function createWebPaneButton(label: string, hover: string, onClick: () => void): HTMLButtonElement {
+  const button = createElement("button", { class: "quiet-button", type: "button", title: hover }, label);
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    onClick();
+  });
+  return button;
+}

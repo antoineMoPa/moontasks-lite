@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chooseDesktopTarget, describeWindowUrl, readSafeNextPath } from "./desktop_routes.js";
+
+test("a page of this board opens in a window, by path and without its token", () => {
+  assert.deepEqual(chooseDesktopTarget("http://127.0.0.1:4790/review?task=a&t=secret#x", 4790), { kind: "window", next: "/review?task=a#x" });
+  assert.deepEqual(chooseDesktopTarget("http://localhost:4790/", 4790), { kind: "window", next: "/" });
+});
+
+test("other sites, other local ports and mail go to the system browser", () => {
+  assert.deepEqual(chooseDesktopTarget("https://example.com/a", 4790), { kind: "browser", url: "https://example.com/a" });
+  assert.deepEqual(chooseDesktopTarget("http://127.0.0.1:3000/", 4790), { kind: "browser", url: "http://127.0.0.1:3000/" });
+  assert.equal(chooseDesktopTarget("mailto:a@b.c", 4790)?.kind, "browser");
+});
+
+test("files, scripts and junk open nothing", () => {
+  assert.equal(chooseDesktopTarget("file:///etc/passwd", 4790), null);
+  assert.equal(chooseDesktopTarget("javascript:alert(1)", 4790), null);
+  assert.equal(chooseDesktopTarget("not a url", 4790), null);
+});
+
+test("next stays on this server", () => {
+  assert.equal(readSafeNextPath("/review?task=a"), "/review?task=a");
+  for (const next of [null, "", "//evil.com", "/\\evil.com", "https://evil.com"]) assert.equal(readSafeNextPath(next), "/");
+});
+
+test("a new window's URL carries the token and the path", () => {
+  const url = new URL(describeWindowUrl({ token: "tok", port: 4790 }, "/review?task=a"));
+  assert.equal(url.origin, "http://127.0.0.1:4790");
+  assert.equal(url.searchParams.get("t"), "tok");
+  assert.equal(url.searchParams.get("next"), "/review?task=a");
+});

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>moon review - mock</title>
+<style>
+/* ===== Tokens: dark palette, src/native/theme.rs dark() (names in comments) ===== */
+:root {
+  --bg: #10141c;                       /* bg */
+  --panel: #171d27;                    /* panel */
+  --ink: #edf3fb;                      /* ink */
+  --muted: #a9b6c4;                    /* muted */
+  --line: #303b4b;                     /* line */
+  --accent: #ee8d68;                   /* accent */
+  --accent-2: #7ed0c2;                 /* accent_2 */
+  --warn: #ff8d83;                     /* warn */
+  --header-bg: #10141c;                /* header_bg */
+  --control-bg: #121822;               /* control_bg */
+  --control-active-bg: #202938;        /* control_active_bg */
+  --row-hover-bg: #212834;             /* row_hover_bg */
+  --code-bg: #0d121a;                  /* code_bg */
+  --composer-bg: #1b2330;              /* composer_bg */
+  --batch-bg: #202938;                 /* batch_bg */
+  --diff-gutter-bg: rgba(237,243,251,.043);   /* diff_gutter_bg  (a=11) */
+  --diff-gutter-line: rgba(237,243,251,.078); /* diff_gutter_line (a=20) */
+  --diff-added-bg: rgba(114,216,156,.122);    /* diff_added_bg   (a=31) */
+  --diff-removed-bg: rgba(255,139,130,.122);  /* diff_removed_bg (a=31) */
+  --line-target-bg: rgba(238,141,104,.161);   /* line_target_bg  (a=41) */
+  --inline-comment-border: rgba(238,141,104,.439); /* a=112 */
+  --inline-comment-bg: rgba(238,141,104,.122);     /* a=31  */
+  --status-open-bg: rgba(238,141,104,.161);
+  --status-neutral-bg: rgba(126,208,194,.110);
+  --added: #72d89c;                    /* added */
+  --added-word-bg: rgba(0,210,110,.239);      /* added_word_bg   (a=61) */
+  --removed: #ff8b82;                  /* removed */
+  --removed-word-bg: rgba(255,90,80,.239);    /* removed_word_bg (a=61) */
+  --staged: #78d09a;                   /* staged */
+  --unstaged: #ff897b;                 /* unstaged */
+  --partial: #e7bd58;                  /* partial */
+  --snoozed: #88aef1;                  /* snoozed */
+  /* syntax inks: theme.rs SyntaxInks */
+  --syn-keyword: #f2937a; --syn-type: #7ed0c2; --syn-function: #8ab4f8; --syn-constant: #c4a2f5;
+  --syn-number: #e8a5d8; --syn-string: #a9d67f; --syn-comment: #7f8b99; --syn-punct: #a9b6c4; --syn-plain: #edf3fb;
+  /* minimap: egui_moon_editor style.rs */
+  --minimap-ink: rgba(169,182,196,.8);         /* minimap_ink = muted x0.8 */
+  --minimap-slider: rgba(169,182,196,.25);     /* minimap_slider_ink = muted x0.25 */
+  /* sizes: theme.rs CODE_SIZE / UI_SIZE / SMALL_SIZE, review/mod.rs, hunks/mod.rs */
+  --code-size: 12px; --ui-size: 13px; --small-size: 11px; --tiny-size: 10px;
+  --radius: 4px; --radius-menu: 6px;
+  --sidebar-w: 270px; --minimap-w: 90px; --gutter-w: 74px; --row-pitch: 19px; --file-row-h: 20px;
+  --font-ui: "Ubuntu", "Ubuntu Light", -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-code: "Hack", "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #000; color: var(--ink); font: 300 var(--ui-size)/1.25 var(--font-ui); }
+button { font: inherit; color: inherit; cursor: pointer; }
+code { font-family: var(--font-code); }
+
+/* ===== window ===== */
+.window { position: absolute; inset: 8px; display: grid; grid-template-rows: 27px 30px 1fr 24px;
+  background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.tabs { display: flex; align-items: center; background: var(--panel); padding-left: 90px; gap: 4px; }
+.tab { height: 18px; padding: 0 6px; display: flex; align-items: center; gap: 6px; background: var(--control-active-bg);
+  border-radius: 3px; font-size: 12px; color: var(--ink); }
+.tab__close { color: var(--muted); font-size: 11px; }
+.tabs__tools { margin-left: auto; padding-right: 8px; color: var(--muted); display: flex; gap: 12px; }
+.header { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: var(--header-bg); border-bottom: 1px solid var(--line); }
+.header__repo { font-weight: 400; } .header__branch { color: var(--muted); } .header__review { color: var(--accent); }
+.header__sep { color: var(--line); } .header__right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.status { background: var(--bg); border-top: 1px solid var(--line); }
+
+/* ===== buttons ===== */
+.btn { background: var(--control-bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 7px; height: 20px; }
+.btn:hover { background: var(--control-active-bg); border-color: var(--accent); }
+.btn-quiet { background: none; border: 0; padding: 2px 4px; }
+.btn-quiet:hover { background: var(--control-active-bg); border-radius: var(--radius); }
+.btn-quiet--warn { color: var(--warn); }
+.btn--batch { color: var(--ink); }
+
+/* ===== body: sidebar | diff | minimap ===== */
+.body { display: grid; grid-template-columns: var(--sidebar-w) 1fr var(--minimap-w); min-height: 0; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 6px 8px; overflow: hidden; }
+.section-head { display: flex; justify-content: space-between; align-items: center; height: 16px;
+  font-size: var(--tiny-size); font-weight: 400; text-transform: uppercase; color: var(--muted); }
+.section-head .count { text-transform: none; }
+.count { font-size: var(--tiny-size); margin-left: 5px; } .count--added { color: var(--added); } .count--removed { color: var(--removed); }
+.dir { font-size: var(--tiny-size); color: var(--muted); padding: 10px 0 4px 6px; }
+.file-row { position: relative; height: var(--file-row-h); margin-bottom: 4px; padding-left: 15px; display: flex; align-items: center;
+  justify-content: space-between; border-radius: var(--radius); }
+.file-row:hover, .file-row.is-current { background: var(--control-active-bg); }
+.file-row__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-row__counts { display: flex; align-items: center; padding-right: 6px; }
+.file-row__counts .count { margin: 0 0 0 5px; }
+.file-row__staged { font-size: var(--tiny-size); color: var(--muted); margin-left: 8px; }
+.dot { position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; }
+.dot--staged { background: var(--staged); } .dot--unstaged { background: var(--unstaged); } .dot--partial { background: var(--partial); }
+.divider { height: 1px; background: var(--line); margin: 10px 0 8px; }
+.commit-row { padding: 4px 6px; border-radius: var(--radius); margin: 4px 0 6px; }
+.commit-row.is-active { background: var(--control-active-bg); }
+.commit-row__title { color: var(--accent); } .commit-row__sub { font-size: var(--tiny-size); color: var(--muted); }
+.empty { color: var(--muted); margin-top: 2px; padding-left: 0; }
+.history-row { display: flex; justify-content: space-between; padding: 4px 6px; }
+.history-row__sha { font-size: var(--small-size); color: var(--muted); }
+.history-row__author { font-size: var(--tiny-size); color: var(--muted); }
+
+/* ===== diff pane ===== */
+.diff { padding: 6px 8px; overflow-y: auto; scrollbar-width: none; background: var(--bg); min-height: 0; }
+.diff::-webkit-scrollbar { display: none; }
+.diff__label { display: flex; gap: 8px; align-items: baseline; font-size: var(--tiny-size); font-weight: 400; text-transform: uppercase; color: var(--muted); height: 16px; }
+.diff__label b { font-weight: 300; font-size: var(--small-size); }
+.file-block { margin-top: 18px; }
+.file-title { display: flex; align-items: center; gap: 8px; height: 20px; padding-left: 2px; margin-bottom: 4px; }
+.file-title__arrow { width: 0; height: 0; border: 4px solid transparent; border-top: 6px solid var(--ink); border-bottom: 0; margin-top: 1px; }
+.hunk { margin: 0 2px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 0; padding: 1px; }
+.hunk.is-active { border-color: var(--accent); }
+.hunk__toolbar { background: var(--control-bg); padding: 3px 7px; width: fit-content; min-width: 164px; }
+.hunk__actions { display: flex; gap: 6px; height: 20px; align-items: center; margin-left: -4px; }
+.hunk__header { display: flex; gap: 6px; align-items: center; height: 20px; font-size: var(--small-size); color: var(--muted); }
+.hunk__header code { font-size: var(--small-size); }
+.hunk__header .count { font-size: var(--small-size); margin: 0; }
+.hunk__rows { display: block; }
+
+.diff-row { position: relative; display: flex; height: var(--row-pitch); align-items: center; font: var(--code-size)/1 var(--font-code); }
+.diff-row.is-added { background: var(--diff-added-bg); } .diff-row.is-removed { background: var(--diff-removed-bg); }
+.diff-row .diff-num { position: relative; height: 100%; display: flex; align-items: center; justify-content: flex-end; font-size: 11px; color: var(--muted); background: var(--diff-gutter-bg); }
+.diff-num--old { width: 33px; padding-right: 0; } .diff-num--new { width: 41px; padding-right: 6px; border-right: 1px solid var(--diff-gutter-line); }
+.diff-num--old { padding-right: 1px; }
+.diff-mark { width: 14px; padding-left: 6px; flex: none; }
+.diff-mark { color: var(--ink); } .is-added .diff-mark { color: var(--added); } .is-removed .diff-mark { color: var(--removed); }
+.diff-code { white-space: pre; font-size: var(--code-size); color: var(--syn-plain); margin-left: -1px; }
+.is-added .diff-code, .is-removed .diff-code { font-weight: 400; }
+.diff-row.is-selected .diff-code { background: var(--line-target-bg); padding-right: 6px; }
+.diff-row.is-selected::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2.5px; background: var(--accent); }
+.w { background: var(--added-word-bg); } .is-removed .w { background: var(--removed-word-bg); }
+.t-keyword { color: var(--syn-keyword); font-weight: 700; } .t-type { color: var(--syn-type); font-weight: 700; }
+.t-function { color: var(--syn-function); } .t-constant { color: var(--syn-constant); font-weight: 700; }
+.t-number { color: var(--syn-number); } .t-string { color: var(--syn-string); } .t-comment { color: var(--syn-comment); font-style: italic; }
+.t-punct { color: var(--syn-punct); }
+.comment-bubble { position: relative; flex: none; margin-left: 5px; width: 19px; height: 13px; border-radius: 3px; background: var(--accent); display: flex; gap: 2px; align-items: center; justify-content: center; }
+.comment-bubble::after { content: ""; position: absolute; left: 4px; bottom: -3px; border: 2.5px solid transparent; border-top: 3px solid var(--accent); border-left-color: var(--accent); border-bottom: 0; border-right: 0; }
+.comment-bubble i { width: 2px; height: 2px; border-radius: 50%; background: var(--panel); }
+
+/* ===== inline comment + composer ===== */
+.inline-comment, .composer { margin: 3px 6px 3px calc(var(--gutter-w) + 6px); border-radius: var(--radius); padding: 5px 8px; font-family: var(--font-ui); }
+.inline-comment { background: var(--inline-comment-bg); border: 1px solid var(--inline-comment-border); }
+.inline-comment__head { display: flex; align-items: center; gap: 6px; height: 20px; }
+.inline-comment__tag { font-size: var(--tiny-size); color: var(--accent); }
+.inline-comment__status { font-size: var(--tiny-size); color: var(--muted); }
+.inline-comment__actions { margin-left: auto; display: flex; gap: 4px; }
+.inline-comment__text { color: var(--ink); }
+.composer { background: var(--composer-bg); border: 1px solid var(--accent); position: relative; padding: 6px 8px; }
+.composer__meta { font-size: var(--tiny-size); color: var(--muted); }
+.composer__input { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius); height: 56px; margin: 4px 0; padding: 3px 6px; }
+.composer__hint { color: var(--muted); opacity: .6; margin-left: 2px; }
+.caret { display: inline-block; width: 1px; height: 14px; background: var(--ink); vertical-align: -2px; }
+.composer__bar { display: flex; gap: 6px; align-items: center; }
+.select { position: relative; }
+.select__button { width: 112px; height: 20px; display: flex; align-items: center; justify-content: space-between; text-align: left; font-size: var(--small-size);
+  background: var(--control-bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 7px; }
+.select__button.is-open { background: var(--control-active-bg); border-color: var(--accent); }
+.select__chev { border: 3.5px solid transparent; border-top: 5px solid var(--muted); border-bottom: 0; }
+.menu { position: absolute; top: 24px; left: 0; z-index: 5; min-width: 170px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-menu); box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+.menu__label { font-size: var(--tiny-size); color: var(--muted); opacity: .7; padding: 2px 6px; }
+.menu__item { padding: 2px 6px; border-radius: var(--radius); height: 20px; display: flex; align-items: center; }
+.menu__item:hover { background: var(--control-active-bg); }
+.menu__item.is-chosen { background: rgba(238,141,104,.35); }
+.menu__item.is-disabled { color: var(--muted); opacity: .5; }
+
+/* ===== minimap ===== */
+.minimap { position: relative; background: var(--bg); overflow: hidden; cursor: pointer; }
+.minimap__layer { position: absolute; inset: 0; opacity: .45; transition: opacity .15s; pointer-events: none; }
+.minimap:hover .minimap__layer { opacity: 1; }
+.minimap__card { position: absolute; left: 0; right: 0; background: var(--code-bg); }
+.minimap__band { position: absolute; left: 0; right: 0; }
+.minimap__band--added { background: var(--diff-added-bg); } .minimap__band--removed { background: var(--diff-removed-bg); } .minimap__band--note { background: var(--accent); opacity: .6; }
+.minimap__line { position: absolute; left: 0; height: 2px; background: var(--minimap-ink); }
+.minimap__line--added { background: var(--added); } .minimap__line--removed { background: var(--removed); }
+.minimap__slider { position: absolute; left: 0; right: 0; background: var(--minimap-slider); pointer-events: none; }
+.minimap:hover .minimap__slider { background: rgba(169,182,196,.4); }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="tabs"><div class="tab">review <span class="tab__close">✕</span></div><div class="tabs__tools"><span>+</span><span>☀</span></div></div>
+
+  <div class="header">
+    <span class="header__repo">repo</span><span class="header__sep">·</span>
+    <span class="header__branch">main</span><span class="header__sep">·</span>
+    <span class="header__review">local changes</span>
+    <div class="header__right">
+      <button class="btn btn--batch">send 2 to claude-1</button>
+      <button class="btn-quiet">[commit]</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="section-head"><span>files</span><span><span class="count count--added">+18</span><span class="count count--removed">−4</span></span></div>
+      <div class="dir">src/review</div><div class="file-row is-current"><span class="dot dot--unstaged"></span><span class="file-row__name">diff.rs</span><span class="file-row__counts"><span class="count count--added">+10</span><span class="count count--removed">−4</span><span class="file-row__staged">0/2</span></span></div><div class="file-row"><span class="dot dot--staged"></span><span class="file-row__name">model.rs</span><span class="file-row__counts"><span class="count count--added">+3</span><span class="file-row__staged">1/1</span></span></div><div class="dir">tests</div><div class="file-row"><span class="dot dot--partial"></span><span class="file-row__name">review_flow.rs</span><span class="file-row__counts"><span class="count count--added">+5</span><span class="file-row__staged">1/2</span></span></div>
+      <div class="divider"></div>
+      <div class="section-head"><span>commits</span></div>
+      <div class="commit-row is-active"><div class="commit-row__title">local changes</div><div class="commit-row__sub">3 modified files</div></div>
+      <div class="empty">no default branch found</div>
+      <div class="section-head" style="margin-top:12px"><span>history</span><span style="font-weight:300">1</span></div>
+      <div class="history-row"><div><div>Add the library</div><div class="history-row__author">Test User</div></div><span class="history-row__sha">832b3c5</span></div>
+    </aside>
+
+    <main class="diff" id="diff">
+      <div class="diff__label">unstaged <b>4</b></div>
+      <section class="file-block">
+  <div class="file-title"><span class="file-title__arrow"></span>src/review/diff.rs</div>
+  <div class="hunk is-active" data-card>
+    <div class="hunk__toolbar"><div class="hunk__actions"><button class="btn-quiet">[stage hunk]</button><button class="btn-quiet btn-quiet--warn">[discard hunk]</button></div>
+      <div class="hunk__header"><code>@@ -38,7 +38,9 @@ pub fn build_sidebar_files</code><span class="count count--added">+4</span><span class="count count--removed">−2</span></div></div>
+    <div class="hunk__rows"><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">38</span><span class="diff-num diff-num--new">38</span><span class="diff-mark"> </span><code class="diff-code">    <span class="t-keyword">let</span> <span class="t-keyword">mut</span> files = <span class="t-type">Vec</span><span class="t-punct">:</span><span class="t-punct">:</span><span class="t-function">new</span><span class="t-punct">(</span><span class="t-punct">)</span><span class="t-punct">;</span></code></div><div class="diff-row is-removed" data-kind="r"><span class="diff-num diff-num--old">39</span><span class="diff-num diff-num--new"></span><span class="diff-mark">−</span><code class="diff-code">    <span class="t-keyword">for</span> hunk <span class="t-keyword">in</span> <span class="w">payload<span class="t-punct">.</span>hunks</span> <span class="t-punct">{</span></code></div><div class="diff-row is-added is-selected" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">39</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-keyword">for</span> hunk <span class="t-keyword">in</span> <span class="w">payload<span class="t-punct">.</span>hunks<span class="t-punct">.</span><span class="t-function">iter</span><span class="t-punct">(</span><span class="t-punct">)</span></span> <span class="t-punct">{</span></code></div><div class="diff-row is-added is-selected" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">40</span><span class="diff-mark">+</span><code class="diff-code">        <span class="t-keyword">let</span> <span class="w">path</span> = hunk<span class="t-punct">.</span>file_path<span class="t-punct">.</span><span class="t-function">clone</span><span class="t-punct">(</span><span class="t-punct">)</span><span class="t-punct">;</span></code></div><div class="composer" data-note>
+  <div class="composer__meta">src/review/diff.rs @@ -41,9 +41,14 @@ fn build_sidebar_files · 2 lines</div>
+  <div class="composer__input"><span class="caret"></span><span class="composer__hint">what should change here?</span></div>
+  <div class="composer__bar">
+    <div class="select"><button class="select__button is-open">claude-1<span class="select__chev"></span></button>
+      <div class="menu" role="listbox">
+        <div class="menu__label">this task</div>
+        <div class="menu__item is-chosen">claude-1 · running</div>
+        <div class="menu__item">claude-2 · needs you</div>
+        <div class="menu__label">new agent</div>
+        <div class="menu__item">Claude</div><div class="menu__item">Codex</div>
+        <div class="menu__item is-disabled">Minerve</div>
+      </div></div>
+    <button class="btn" title="cmd+return">send to `claude-1`</button>
+    <button class="btn">hold for batch</button>
+    <button class="btn">cancel</button>
+  </div>
+</div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">40</span><span class="diff-num diff-num--new">41</span><span class="diff-mark"> </span><code class="diff-code">        <span class="t-keyword">let</span> entry = files<span class="t-punct">.</span><span class="t-function">entry</span><span class="t-punct">(</span>hunk<span class="t-punct">.</span>file_path<span class="t-punct">.</span><span class="t-function">clone</span><span class="t-punct">(</span><span class="t-punct">)</span><span class="t-punct">)</span><span class="t-punct">;</span></code></div><div class="diff-row is-removed" data-kind="r"><span class="diff-num diff-num--old">41</span><span class="diff-num diff-num--new"></span><span class="diff-mark">−</span><code class="diff-code">        entry<span class="t-punct">.</span>added += hunk<span class="t-punct">.</span>added_line_count<span class="t-punct">;</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">42</span><span class="diff-mark">+</span><code class="diff-code">        entry<span class="t-punct">.</span>added += hunk<span class="t-punct">.</span>added_line_count<span class="t-punct">;</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">43</span><span class="diff-mark">+</span><code class="diff-code">        entry<span class="t-punct">.</span>removed += hunk<span class="t-punct">.</span>removed_line_count<span class="t-punct">;</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">42</span><span class="diff-num diff-num--new">44</span><span class="diff-mark"> </span><code class="diff-code">    <span class="t-punct">}</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">43</span><span class="diff-num diff-num--new">45</span><span class="diff-mark"> </span><code class="diff-code">    files</code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">44</span><span class="diff-num diff-num--new">46</span><span class="diff-mark"> </span><code class="diff-code"><span class="t-punct">}</span></code></div></div>
+  </div>
+</section><section class="file-block">
+  <div class="file-title"><span class="file-title__arrow"></span>src/review/diff.rs</div>
+  <div class="hunk" data-card>
+    <div class="hunk__toolbar"><div class="hunk__actions"><button class="btn-quiet">[stage hunk]</button><button class="btn-quiet btn-quiet--warn">[discard hunk]</button></div>
+      <div class="hunk__header"><code>@@ -12,8 +12,12 @@ pub struct SidebarFile</code><span class="count count--added">+6</span><span class="count count--removed">−2</span></div></div>
+    <div class="hunk__rows"><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">12</span><span class="diff-num diff-num--new">12</span><span class="diff-mark"> </span><code class="diff-code"><span class="t-keyword">pub</span> <span class="t-keyword">struct</span> SidebarFile <span class="t-punct">{</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">13</span><span class="diff-num diff-num--new">13</span><span class="diff-mark"> </span><code class="diff-code">    <span class="t-keyword">pub</span> file_path<span class="t-punct">:</span> <span class="t-type">String</span><span class="t-punct">,</span></code></div><div class="diff-row is-removed" data-kind="r"><span class="diff-num diff-num--old">14</span><span class="diff-num diff-num--new"></span><span class="diff-mark">−</span><code class="diff-code">    <span class="t-keyword">pub</span> status<span class="t-punct">:</span> <span class="w">FileStageStatus</span><span class="t-punct">,</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">14</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-keyword">pub</span> status<span class="t-punct">:</span> <span class="w">StageStatus</span><span class="t-punct">,</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">15</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-keyword">pub</span> moved_from_file_path<span class="t-punct">:</span> <span class="t-type">Option</span><span class="t-punct">&lt;</span><span class="t-type">String</span><span class="t-punct">&gt;</span><span class="t-punct">,</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">15</span><span class="diff-num diff-num--new">16</span><span class="diff-mark"> </span><code class="diff-code"><span class="t-punct">}</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">16</span><span class="diff-num diff-num--new">17</span><span class="diff-mark"> </span><code class="diff-code"></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">17</span><span class="diff-num diff-num--new">18</span><span class="diff-mark"> </span><code class="diff-code"><span class="t-keyword">pub</span> <span class="t-keyword">fn</span> <span class="t-function">local_changes_summary</span><span class="t-punct">(</span>summary<span class="t-punct">:</span> LocalChangeSummary<span class="t-punct">)</span> -<span class="t-punct">&gt;</span> <span class="t-type">String</span> <span class="t-punct">{</span></code></div><div class="diff-row is-removed" data-kind="r"><span class="diff-num diff-num--old">18</span><span class="diff-num diff-num--new"></span><span class="diff-mark">−</span><code class="diff-code">    format!<span class="t-punct">(</span><span class="t-string">&quot;{} files&quot;</span><span class="t-punct">,</span> summary<span class="t-punct">.</span>files<span class="t-punct">)</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">19</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-keyword">if</span> summary<span class="t-punct">.</span>files == <span class="t-number">0</span> <span class="t-punct">{</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">20</span><span class="diff-mark">+</span><code class="diff-code">        <span class="t-keyword">return</span> <span class="t-string">&quot;no local changes&quot;</span><span class="t-punct">.</span><span class="t-function">to_string</span><span class="t-punct">(</span><span class="t-punct">)</span><span class="t-punct">;</span></code></div><div class="inline-comment" data-note>
+  <div class="inline-comment__head"><span class="inline-comment__tag">comment</span>
+    <span class="inline-comment__status">claude · Told `claude-1`.</span>
+    <span class="inline-comment__actions"><button class="btn-quiet">resolve</button><button class="btn-quiet btn-quiet--warn">delete</button></span></div>
+  <p class="inline-comment__text">Return an error instead of silently producing an empty list when the repo has no commits.</p>
+</div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">21</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-punct">}</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">22</span><span class="diff-mark">+</span><code class="diff-code">    format!<span class="t-punct">(</span><span class="t-string">&quot;{} modified, {} new&quot;</span><span class="t-punct">,</span> summary<span class="t-punct">.</span>modified<span class="t-punct">,</span> summary<span class="t-punct">.</span>added<span class="t-punct">)</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">19</span><span class="diff-num diff-num--new">23</span><span class="diff-mark"> </span><code class="diff-code"><span class="t-punct">}</span></code></div></div>
+  </div>
+</section><section class="file-block">
+  <div class="file-title"><span class="file-title__arrow"></span>src/review/model.rs</div>
+  <div class="hunk" data-card>
+    <div class="hunk__toolbar"><div class="hunk__actions"><button class="btn-quiet">[stage hunk]</button><button class="btn-quiet btn-quiet--warn">[discard hunk]</button></div>
+      <div class="hunk__header"><code>@@ -3,2 +3,5 @@ impl Review</code><span class="count count--added">+3</span></div></div>
+    <div class="hunk__rows"><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">3</span><span class="diff-num diff-num--new">3</span><span class="diff-mark"> </span><code class="diff-code"><span class="t-keyword">impl</span> Review <span class="t-punct">{</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">4</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-keyword">pub</span> <span class="t-keyword">fn</span> <span class="t-function">first_hunk_of</span><span class="t-punct">(</span><span class="t-punct">&amp;</span><span class="t-keyword">self</span><span class="t-punct">,</span> file_path<span class="t-punct">:</span> <span class="t-punct">&amp;</span><span class="t-type">str</span><span class="t-punct">)</span> -<span class="t-punct">&gt;</span> <span class="t-type">Option</span><span class="t-punct">&lt;</span><span class="t-punct">&amp;</span>Hunk<span class="t-punct">&gt;</span> <span class="t-punct">{</span></code></div><div class="diff-row is-added is-selected has-bubble" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">5</span><span class="diff-mark">+</span><code class="diff-code">        <span class="t-keyword">self</span><span class="t-punct">.</span><span class="t-function">hunks</span><span class="t-punct">(</span><span class="t-punct">)</span><span class="t-punct">.</span><span class="t-function">find</span><span class="t-punct">(</span>|hunk| hunk<span class="t-punct">.</span>file_path == file_path<span class="t-punct">)</span></code><span class="comment-bubble"><i></i><i></i><i></i></span></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">6</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-punct">}</span></code></div><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">4</span><span class="diff-num diff-num--new">7</span><span class="diff-mark"> </span><code class="diff-code"></code></div></div>
+  </div>
+</section><section class="file-block">
+  <div class="file-title"><span class="file-title__arrow"></span>tests/review_flow.rs</div>
+  <div class="hunk" data-card>
+    <div class="hunk__toolbar"><div class="hunk__actions"><button class="btn-quiet">[stage hunk]</button><button class="btn-quiet btn-quiet--warn">[discard hunk]</button></div>
+      <div class="hunk__header"><code>@@ -20,1 +20,6 @@</code><span class="count count--added">+5</span></div></div>
+    <div class="hunk__rows"><div class="diff-row is-context" data-kind="c"><span class="diff-num diff-num--old">20</span><span class="diff-num diff-num--new">20</span><span class="diff-mark"> </span><code class="diff-code">#<span class="t-punct">[</span>test<span class="t-punct">]</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">21</span><span class="diff-mark">+</span><code class="diff-code"><span class="t-keyword">fn</span> <span class="t-function">a_comment_goes_to_the_running_agent</span><span class="t-punct">(</span><span class="t-punct">)</span> <span class="t-punct">{</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">22</span><span class="diff-mark">+</span><code class="diff-code">    <span class="t-keyword">let</span> sent = review<span class="t-punct">.</span><span class="t-function">tell</span><span class="t-punct">(</span><span class="t-string">&quot;looks wrong&quot;</span><span class="t-punct">)</span><span class="t-punct">;</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">23</span><span class="diff-mark">+</span><code class="diff-code">    assert!<span class="t-punct">(</span>sent<span class="t-punct">.</span><span class="t-function">starts_with</span><span class="t-punct">(</span><span class="t-string">&quot;Review comment on&quot;</span><span class="t-punct">)</span><span class="t-punct">)</span><span class="t-punct">;</span></code></div><div class="diff-row is-added" data-kind="a"><span class="diff-num diff-num--old"></span><span class="diff-num diff-num--new">24</span><span class="diff-mark">+</span><code class="diff-code"><span class="t-punct">}</span></code></div></div>
+  </div>
+</section>
+      <div style="height:300px"></div>
+    </main>
+
+    <aside class="minimap" id="minimap"><div class="minimap__layer" id="minimap-layer"></div><div class="minimap__slider" id="minimap-slider"></div></aside>
+  </div>
+  <div class="status"></div>
+</div>
+
+<script>
+/* Minimap fold, as minimap.rs does it: from where cards, rows and notes landed in the layout.
+   LINE = 2px per row_pitch; a review too tall for the strip is squeezed to fit. */
+(function () {
+  const diff = document.getElementById('diff'), map = document.getElementById('minimap');
+  const layer = document.getElementById('minimap-layer'), slider = document.getElementById('minimap-slider');
+  const CHAR = 0.8, LINE = 2, PITCH = 19;
+  const contentH = diff.scrollHeight, scale = Math.min(LINE / PITCH, map.clientHeight / contentH);
+  const top = el => el.getBoundingClientRect().top - diff.getBoundingClientRect().top + diff.scrollTop;
+  const add = (cls, y, h, w) => { const d = document.createElement('div'); d.className = cls;
+    d.style.top = y * scale + 'px'; d.style.height = Math.max(h * scale, 0) + 'px'; if (w) d.style.width = w + 'px'; layer.appendChild(d); };
+  diff.querySelectorAll('[data-card]').forEach(c => add('minimap__card', top(c), c.offsetHeight));
+  diff.querySelectorAll('.diff-row').forEach(r => {
+    const k = r.dataset.kind, y = top(r), w = Math.min(r.querySelector('.diff-code').textContent.length * CHAR, map.clientWidth);
+    if (k !== 'c') add('minimap__band minimap__band--' + (k === 'a' ? 'added' : 'removed'), y, PITCH);
+    const l = document.createElement('div'); l.className = 'minimap__line' + (k === 'a' ? ' minimap__line--added' : k === 'r' ? ' minimap__line--removed' : '');
+    l.style.top = y * scale + 'px'; l.style.width = w + 'px'; layer.appendChild(l);
+  });
+  diff.querySelectorAll('[data-note]').forEach(n => add('minimap__band minimap__band--note', top(n), n.offsetHeight));
+  const sync = () => { slider.style.top = diff.scrollTop * scale + 'px'; slider.style.height = Math.min(diff.clientHeight * scale, map.clientHeight) + 'px'; };
+  const seek = e => { const y = e.clientY - map.getBoundingClientRect().top; diff.scrollTop = Math.max(y / scale - diff.clientHeight / 2, 0); };
+  let dragging = false;
+  map.addEventListener('pointerdown', e => { dragging = true; map.setPointerCapture(e.pointerId); seek(e); });
+  map.addEventListener('pointermove', e => { if (dragging) seek(e); });
+  map.addEventListener('pointerup', () => dragging = false);
+  diff.addEventListener('scroll', sync); sync();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "moontasks-lite-darwin-x64",
+  "version": "0.1.0",
+  "description": "The moontasks-lite window for darwin-x64: Neutralino 6.11.0's prebuilt binary",
+  "license": "MIT",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/neutralino-mac_x64"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antoineMoPa/moontasks-lite.git",
+    "directory": "desktop/npm/darwin-x64"
+  }
+}

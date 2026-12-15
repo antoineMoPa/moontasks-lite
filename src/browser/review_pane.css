@@ -1,0 +1,29 @@
+/* Review tabs: the review page framed whole. */
+.review-pane { position: relative; height: 100%; background: #171d27; }
+.review-pane-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+/* moon's submodule hub (submodules.rs, theme.rs dark): a filter box, the count, a hairline, then
+   rows as wide as their names, centred, each a count column then the name. */
+.submodules-pane { display: flex; flex-direction: column; height: 100%; padding: 7px 9px; background: #171d27; color: #edf3fb; font-size: 13px; overflow: hidden; }
+.submodules-filter { width: 200px; background: #0d121a; color: #edf3fb; border: 1px solid #303b4b; border-radius: 4px; padding: 3px 6px; font-size: 13px; outline: none; }
+.submodules-filter:focus { border-color: #ee8d68; }
+.submodules-filter::placeholder { color: #a9b6c4; opacity: .7; }
+.submodules-count { margin-top: 4px; color: #a9b6c4; font-size: 11px; }
+.submodules-divider { height: 1px; margin-top: 4px; background: #303b4b; }
+.submodules-list { flex: 1; min-height: 0; margin-top: 9px; overflow-y: auto; }
+.submodules-column { display: flex; flex-direction: column; gap: 8px; width: fit-content; max-width: 100%; margin: 0 auto; }
+.submodules-group { display: flex; flex-direction: column; gap: 4px; }
+.submodules-folder { padding: 0 8px 2px; color: #a9b6c4; font-size: 11px; }
+.submodule-row { padding: 6px 8px; border: 1px solid transparent; border-radius: 5px; cursor: pointer; transition: background .1s, border-color .1s; }
+.submodule-row:hover, .submodule-row.highlighted { background: #202938; border-color: #ee8d68; }
+.submodule-row.unpushed { border-color: #f2cc4a; }
+.submodule-line { display: flex; align-items: center; }
+.submodule-changes { flex: none; width: calc(var(--changes-width) + 14px); color: #a9b6c4; font-size: 11px; white-space: nowrap; }
+.submodule-changes.changed { color: #ee8d68; }
+.submodule-name { font-weight: 600; white-space: nowrap; }
+.submodule-unpushed { margin-left: calc(var(--changes-width) + 14px); color: #f2cc4a; font-size: 11px; }
+.submodules-empty { color: #a9b6c4; padding: 4px 0; }
+.submodule-row-line { display: flex; align-items: center; gap: 6px; }
+.submodule-row-line > .submodule-row { flex: 1; min-width: 0; }
+.submodule-shell { flex: none; color: var(--muted, #a9b6c4); font-size: 11px; padding: 2px 4px; border-radius: 4px; }
+.submodule-shell:hover { color: #edf3fb; background: #202938; }

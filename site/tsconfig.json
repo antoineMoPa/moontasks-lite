@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.browser.json",
+  "include": ["src/**/*.ts", "../src/browser/**/*.ts", "../src/board_types.ts"]
+}

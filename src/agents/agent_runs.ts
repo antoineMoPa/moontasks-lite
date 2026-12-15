@@ -1,0 +1,307 @@
+// Runs on a task: start an agent or a shell in the repo, resume an ended agent, and say which
+// runs are going. Each run is a `resources` entry of the task's metadata.json, as in moon.
+
+import { randomUUID } from "node:crypto";
+import type {
+  AgentKind,
+  HookStart,
+  RunState,
+  RunView,
+  StartableAgent,
+  StartedRun,
+  TaskResource,
+} from "../board_types.js";
+import { UserError } from "../store/board_file.js";
+import {
+  addResourceToTask,
+  findTaskDir,
+  nowUnix,
+  readTaskMetadata,
+  updateResourceOfTask,
+  removeResourceOfTask,
+} from "../store/task_metadata.js";
+import { ensureAgentDocs, writeTaskBrief } from "./agent_docs.js";
+import { resolve } from "node:path";
+import { requireReviewableRepo } from "../review/submodules.js";
+import type { PtyLaunch, PtyRegistry } from "./pty_sessions.js";
+
+export class AgentRuns {
+  constructor(
+    private readonly repoPath: string,
+    private readonly ptys: PtyRegistry,
+  ) {}
+
+  /** `prompt`, when given, is the agent's first message: comments sent from a review. */
+  startRunOnTask(taskId: string, agent: StartableAgent, prompt?: string): StartedRun {
+    const metadata = readTaskMetadata(this.repoPath, taskId);
+    if (!metadata) throw new UserError(`no task ${taskId}`);
+    const runId = randomUUID();
+    const sessionId = agent === "claude" ? randomUUID() : null;
+    const sameKindCount = (metadata.resources ?? []).filter((resource) =>
+      agent === "shell" ? resource.kind === "shell" : resource.agent === agent,
+    ).length;
+    const brief =
+      agent === "shell"
+        ? null
+        : this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
+    const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief!), ...(prompt ? [prompt] : [])];
+    const session = this.ptys.startSession(this.buildLaunch(taskId, agent, args));
+    if (agent !== "shell") {
+      this.ptys.redrawBoardWhenQuiet(session);
+      // moon types the card's title into the agent's box, never with Enter.
+      if (!prompt && metadata.title.trim()) session.typeTextWhenInputReady(metadata.title.trim());
+    }
+    addResourceToTask(this.repoPath, taskId, {
+      id: runId,
+      kind: agent === "shell" ? "shell" : "agent",
+      agent: agent === "shell" ? "none" : agent,
+      terminal_id: session.id,
+      terminal_owner: process.pid,
+      agent_session_id: sessionId,
+      name: `${agent} - ${sameKindCount + 1}`,
+      started_at_unix: nowUnix(),
+    });
+    return { runId, terminalId: session.id };
+  }
+
+  /**
+   * The run a hook fires, as moon's start_hook_run: an agent handed the prompt, or a shell the
+   * prompt is typed into as commands, marked with the hook's label. It leaves the card where it
+   * is: the column is what fired it. `harness` names a harness of the person's: moon's only.
+   */
+  startHookRun(taskId: string, start: HookStart, harness: string | null, label: string, prompt: string): StartedRun {
+    if (harness) throw new UserError(`${harness} is a harness: moon starts those, lite does not`);
+    if (start !== "claude" && start !== "codex" && start !== "shell") {
+      throw new UserError(`lite cannot start ${start}: claude, codex and shell only`);
+    }
+    const metadata = readTaskMetadata(this.repoPath, taskId);
+    if (!metadata) throw new UserError(`no task ${taskId}`);
+    const runId = randomUUID();
+    const sessionId = start === "claude" ? randomUUID() : null;
+    const sameKindCount = (metadata.resources ?? []).filter((resource) =>
+      start === "shell" ? resource.kind === "shell" : resource.agent === start,
+    ).length;
+    let args: string[] = [];
+    if (start !== "shell") {
+      const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
+      args = buildAgentStartArgs(start, sessionId, brief);
+      // moon starts claude so it asks for a person through the terminal: how a hook's run is
+      // seen to be done.
+      if (start === "claude") args.push("--settings", CLAUDE_NOTIFY_THROUGH_THE_TERMINAL);
+      if (prompt.trim()) args.push(prompt);
+    }
+    const session = this.ptys.startSession(this.buildLaunch(taskId, start, args));
+    if (start === "shell") {
+      if (prompt.trim()) session.typeTextWhenInputReady(`${prompt.trimEnd().replaceAll("\n", "\r")}\r`);
+    } else this.ptys.redrawBoardWhenQuiet(session);
+    const title = metadata.title.trim();
+    addResourceToTask(this.repoPath, taskId, {
+      id: runId,
+      kind: start === "shell" ? "shell" : "agent",
+      agent: start === "shell" ? "none" : start,
+      terminal_id: session.id,
+      terminal_owner: process.pid,
+      agent_session_id: sessionId,
+      name: `${title === "board" ? "board " : ""}${start} - ${sameKindCount + 1}`,
+      started_at_unix: nowUnix(),
+      started_by_hook: label,
+    });
+    return { runId, terminalId: session.id };
+  }
+
+  /** A shell that belongs to no task: what moon's "+" opens, at the repo root, or at one of
+   * its submodules (`repo`, checked against `git submodule status`). */
+  startRepoShell(repo = "."): { terminalId: string } {
+    const cwd = resolve(this.repoPath, requireReviewableRepo(this.repoPath, repo));
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+    Object.assign(env, { TERM: "xterm-256color", COLORTERM: "truecolor", MOONTASKS_REPO: this.repoPath });
+    const shell = process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash");
+    const args = process.platform === "win32" ? [] : ["-l"];
+    const session = this.ptys.startSession({ file: shell, args, cwd, env });
+    return { terminalId: session.id };
+  }
+
+  /**
+   * An agent at `cwd` (a repo under the board) that belongs to no task, given `prompt` as its
+   * first message: what review comments of a task-less review start, as moon's comment agents.
+   */
+  startRepoAgent(agent: "claude" | "codex", prompt: string, cwd: string): { terminalId: string } {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+    Object.assign(env, { TERM: "xterm-256color", COLORTERM: "truecolor", MOONTASKS_REPO: this.repoPath });
+    const shell = process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash");
+    const launch: PtyLaunch = process.platform === "win32"
+      ? { file: `${agent}.cmd`, args: [prompt], cwd, env }
+      : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, prompt], cwd, env };
+    const session = this.ptys.startSession(launch);
+    this.ptys.redrawBoardWhenQuiet(session);
+    return { terminalId: session.id };
+  }
+
+  resumeRunOfTask(taskId: string, runId: string): StartedRun {
+    const metadata = readTaskMetadata(this.repoPath, taskId);
+    const run = metadata?.resources?.find((resource) => resource.id === runId);
+    if (!metadata || !run) throw new UserError(`task ${taskId} has no run ${runId}`);
+    if (this.describeRunState(run) !== "ended") throw new UserError("that run is still going");
+    const agent = run.agent;
+    if (agent !== "claude" && agent !== "codex") throw new UserError("only claude and codex runs resume");
+    const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
+    const args = buildAgentResumeArgs(agent, run.agent_session_id ?? null, brief);
+    const session = this.ptys.startSession(this.buildLaunch(taskId, agent, args));
+    this.ptys.redrawBoardWhenQuiet(session);
+    updateResourceOfTask(this.repoPath, taskId, runId, (resource) => {
+      resource.terminal_id = session.id;
+      resource.terminal_owner = process.pid;
+    });
+    return { runId, terminalId: session.id };
+  }
+
+  /** Paste text into a running terminal and press Enter, as moon tells a running agent. */
+  pasteIntoTerminal(terminalId: string, text: string): void {
+    const session = this.ptys.findSession(terminalId);
+    if (!session?.isRunning) throw new UserError("that agent is not running");
+    session.writeInput(`\x1b[200~${text}\x1b[201~`);
+    setTimeout(() => session.writeInput("\r"), 200);
+  }
+
+  describeTerminalName(taskId: string, terminalId: string): string {
+    const run = readTaskMetadata(this.repoPath, taskId)?.resources?.find((resource) => resource.terminal_id === terminalId);
+    return run?.name ?? terminalId;
+  }
+
+  /** The task's agents (not shells) this server is running, newest first. */
+  listRunningAgents(taskId: string): Array<{ terminalId: string; name: string }> {
+    const resources = readTaskMetadata(this.repoPath, taskId)?.resources ?? [];
+    return this.describeTaskRuns(resources)
+      .filter((run) => run.kind === "agent" && run.state === "running_here" && run.terminalId)
+      .map((run) => ({ terminalId: run.terminalId!, name: run.name }));
+  }
+
+  stopTerminal(terminalId: string): void {
+    const session = this.ptys.findSession(terminalId);
+    if (!session) throw new UserError(`no terminal ${terminalId}`);
+    session.stopProcess();
+  }
+
+  /** moon's tab rename: the run's name, which its tab and the card show. */
+  renameRunOfTask(taskId: string, runId: string, name: string): void {
+    const trimmed = name.trim();
+    if (!trimmed) throw new UserError("a run needs a name");
+    updateResourceOfTask(this.repoPath, taskId, runId, (resource) => {
+      resource.name = trimmed;
+    });
+  }
+
+  /** moon's × on a run: end it if this server holds it, then take it off the task. A run
+   * another process holds goes on there; only its line here goes. */
+  removeRunOfTask(taskId: string, runId: string): void {
+    const resource = readTaskMetadata(this.repoPath, taskId)?.resources?.find((candidate) => candidate.id === runId);
+    if (resource && this.ptys.isSessionRunning(resource.terminal_id)) this.ptys.findSession(resource.terminal_id!)?.stopProcess();
+    removeResourceOfTask(this.repoPath, taskId, runId);
+  }
+
+  /** A card moved to DONE lets go of its shells, as in moon. */
+  stopRunsOfTask(taskId: string): void {
+    for (const resource of readTaskMetadata(this.repoPath, taskId)?.resources ?? []) {
+      if (this.ptys.isSessionRunning(resource.terminal_id)) this.ptys.findSession(resource.terminal_id!)?.stopProcess();
+    }
+  }
+
+  /** Runs and shells of a task, files left out, newest first. */
+  describeTaskRuns(resources: TaskResource[]): RunView[] {
+    return resources
+      .filter((resource) => resource.kind === "agent" || resource.kind === "shell")
+      .map((resource) => {
+        const state = this.describeRunState(resource);
+        const agent: AgentKind = resource.agent ?? "none";
+        return {
+          id: resource.id,
+          kind: resource.kind,
+          agent,
+          name: resource.name ?? (resource.kind === "shell" ? "shell" : agent),
+          state,
+          terminalId: state === "running_here" ? (resource.terminal_id ?? null) : null,
+          startedAtUnix: resource.started_at_unix,
+          canResume: state === "ended" && (agent === "claude" || agent === "codex"),
+          quietForSecs: resource.kind === "agent" && state === "running_here"
+            ? (this.ptys.findSession(resource.terminal_id ?? "")?.describeQuietSeconds() ?? null)
+            : null,
+          startedByHook: typeof resource.started_by_hook === "string" ? resource.started_by_hook : null,
+        };
+      })
+      .sort((a, b) => b.startedAtUnix - a.startedAtUnix);
+  }
+
+  /** Here when this server holds its shell; elsewhere when another live process owns it. */
+  describeRunState(resource: TaskResource): RunState {
+    if (this.ptys.isSessionRunning(resource.terminal_id)) return "running_here";
+    const owner = resource.terminal_owner;
+    if (owner && owner !== process.pid && isProcessAlive(owner)) return "running_elsewhere";
+    return "ended";
+  }
+
+  private prepareAgentBrief(taskId: string, title: string, trackerUrl: string): string {
+    ensureAgentDocs(this.repoPath);
+    return writeTaskBrief(this.repoPath, taskId, title, trackerUrl).brief;
+  }
+
+  private buildLaunch(taskId: string, agent: StartableAgent | AgentKind, args: string[]): PtyLaunch {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+    Object.assign(env, {
+      TERM: "xterm-256color",
+      COLORTERM: "truecolor",
+      MOONTASKS_REPO: this.repoPath,
+      MOONTASKS_TASK: taskId,
+      MOONTASKS_TASK_DIR: findTaskDir(this.repoPath, taskId),
+    });
+    const shell = process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash");
+    if (process.platform === "win32") {
+      return agent === "shell"
+        ? { file: shell, args: [], cwd: this.repoPath, env }
+        : { file: `${agent}.cmd`, args, cwd: this.repoPath, env };
+    }
+    // A login shell, so the agent finds the PATH the person's terminal has. `exec "$0" "$@"`
+    // runs the agent with its arguments as given, no quoting involved.
+    return agent === "shell"
+      ? { file: shell, args: ["-l"], cwd: this.repoPath, env }
+      : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, ...args], cwd: this.repoPath, env };
+  }
+}
+
+/** moon's CLAUDE_NOTIFY_THROUGH_THE_TERMINAL: OSC 9 notifications, which the server reads. */
+export const CLAUDE_NOTIFY_THROUGH_THE_TERMINAL = '{"preferredNotifChannel":"iterm2_with_bell"}';
+
+export function buildAgentStartArgs(
+  agent: "claude" | "codex",
+  sessionId: string | null,
+  brief: string,
+): string[] {
+  if (agent === "claude") {
+    return [...(sessionId ? ["--session-id", sessionId] : []), "--append-system-prompt", brief];
+  }
+  return ["-c", `developer_instructions=${JSON.stringify(brief)}`];
+}
+
+export function buildAgentResumeArgs(
+  agent: "claude" | "codex",
+  sessionId: string | null,
+  brief: string,
+): string[] {
+  if (agent === "claude") {
+    return sessionId
+      ? ["--resume", sessionId, "--append-system-prompt", brief]
+      : ["--continue", "--append-system-prompt", brief];
+  }
+  return ["-c", `developer_instructions=${JSON.stringify(brief)}`, "resume", ...(sessionId ? [sessionId] : [])];
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}

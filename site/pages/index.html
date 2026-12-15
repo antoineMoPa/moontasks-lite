@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="description" content="moontasks-lite is the moontasks board as a web or desktop app: tasks, coding agents and their terminals.">
+    <meta property="og:title" content="moontasks-lite - agent multiplexer">
+    <meta property="og:description" content="A sprint board where every task keeps its notes, agents, shells and review. Run npx moontasks-lite in any repo.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="assets/demo-screenshot.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <title>moontasks-lite - agent multiplexer</title>
+    <link rel="icon" href="assets/moontasks-32.png" sizes="32x32">
+    <link rel="apple-touch-icon" href="assets/moontasks-128.png">
+    <link rel="stylesheet" href="site.css">
+    <script src="site.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header id="top">
+      <h1>moontasks-lite</h1>
+    </header>
+
+    <main id="main">
+      <section class="intro" aria-label="About moontasks-lite">
+        <p>moontasks-lite is the moontasks board as a web or desktop app. It runs several coding agents at once, each on a task of a sprint board, and shows you which ones need you.</p>
+        <figure class="demo" id="demo">
+          <div class="demo-bar">
+            <span class="demo-label"><strong>Live demo</strong> - (decoy agents)</span>
+            <a class="demo-open" href="demo/index.html" target="_blank" rel="noopener">full screen</a>
+            <button type="button" data-reset-demo>Reset</button>
+          </div>
+          <div class="demo-frame" data-demo-frame>
+            <img class="demo-still" src="assets/demo-screenshot.png" alt="moontasks-lite: a board of tasks beside a task pane and an agent's terminal" width="1600" height="900">
+          </div>
+          <figcaption class="demo-hint">Try <kbd>⌘K</kbd>, type a task and press Enter. Drag a tab to split. Type <code>help</code> in the shell.</figcaption>
+          <figcaption class="demo-mobile-note">The live demo needs a wider screen. Above: a still of it.</figcaption>
+        </figure>
+      </section>
+
+      <section id="install">
+        <h2>Installation</h2>
+        <p>Run it in any git repo. It needs Node 20 or later.</p>
+        <div class="terminal-command">
+          <code>npx moontasks-lite</code>
+          <button type="button" data-copy="npx moontasks-lite" aria-label="Copy install command"><span class="copy-label" aria-live="polite">Copy</span></button>
+        </div>
+        <p><code>--browser</code> forces the web page.</p>
+      </section>
+
+
+      <section id="frontends">
+        <h2>Web and desktop</h2>
+        <dl>
+          <dt>Web</dt>
+          <dd>The board is a web page. Any browser on your machine opens it.</dd>
+          <dt>Desktop window</dt>
+          <dd>A <a href="https://neutralino.js.org">Neutralino</a> window shows the same page, so <kbd>⌘W</kbd>, <kbd>⌘N</kbd> and <kbd>⌘Q</kbd> belong to the board.</dd>
+          <dt>Next to moon</dt>
+          <dd>Lite reads and writes the same <code>.moontasks/</code> folder as <a href="https://antoinemopa.github.io/moontasks/">moon</a>, the native app.</dd>
+        </dl>
+      </section>
+
+      <section id="foundation">
+        <h2>Under the hood</h2>
+        <ul>
+          <li><a href="https://www.typescriptlang.org/">TypeScript</a> on Node, with no framework in the page.</li>
+          <li><a href="https://github.com/vercel-labs/wterm">wterm</a> over <a href="https://ghostty.org/">libghostty</a>'s VT engine, in WASM: scrollback, reflow and links.</li>
+          <li><a href="https://github.com/microsoft/node-pty">node-pty</a> for the agents' terminals.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      <nav aria-label="Footer navigation">
+        <a href="https://github.com/antoineMoPa/moontasks-lite">GitHub</a>
+        <a href="https://antoinemopa.github.io/moontasks/">moontasks</a>
+        <a href="#top">Back to top</a>
+      </nav>
+      <p>by <a href="https://github.com/antoineMoPa/">@antoineMoPa</a></p>
+    </footer>
+  </body>
+</html>

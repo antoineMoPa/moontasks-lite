@@ -1,0 +1,74 @@
+{
+  "name": "moontasks-lite",
+  "version": "0.1.0",
+  "description": "A web board for moontasks: tasks, agents and their terminals in the browser",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "moontasks-lite": "dist/server/cli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*_tests.js",
+    "!dist/**/*.map",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json --noEmit && node scripts/build_browser.mjs",
+    "build:site": "tsc -p site/tsconfig.json --noEmit && node site/build_site.mjs",
+    "serve:site": "node site/serve_site.mjs",
+    "test": "npm run build && node --test 'dist/**/*_tests.js'",
+    "start": "node dist/server/cli.js",
+    "prepack": "npm run build",
+    "dev": "node scripts/dev.mjs",
+    "desktop": "node scripts/dev.mjs --desktop",
+    "fetch:neutralino": "node scripts/fetch_neutralino.mjs"
+  },
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.19",
+    "open": "^11.0.4",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-rust": "^6.0.2",
+    "@codemirror/lang-yaml": "^6.1.4",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@neutralinojs/lib": "6.11.0",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "@wterm/dom": "^0.6.1",
+    "@wterm/ghostty": "^0.6.1",
+    "codemirror": "^6.0.2",
+    "dompurify": "^3.5.1",
+    "esbuild": "^0.28.2",
+    "marked": "^18.4.2",
+    "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antoineMoPa/moontasks-lite.git"
+  },
+  "keywords": [
+    "moontasks",
+    "kanban",
+    "agents",
+    "claude",
+    "codex",
+    "terminal",
+    "ghostty"
+  ]
+}

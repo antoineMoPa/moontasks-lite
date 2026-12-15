@@ -1,0 +1,237 @@
+// The columns and their cards: filter, drag cards and columns, create and rename.
+
+import type { BoardColumn, BoardView, ColumnEnd, RunView, StartableAgent, TaskCardView } from "../board_types.js";
+import { api } from "./api_client.js";
+import { renderCard } from "./board_card.js";
+import { createDayLineWalker, doesColumnDrawDayLines, renderColumnHeading, showNewColumnInput } from "./board_columns.js";
+import { attachColumnDrag } from "./column_drag.js";
+import { createElement, describeTrackerId, showError } from "./dom_helpers.js";
+import { renderBoardStrip } from "./hooks/hook_pills.js";
+import { updateHookEditor } from "./hooks/hook_editor.js";
+
+export { describeTagStyle, hueOfTag } from "./board_card.js";
+
+/** A task as a terminal's tab names it: a card, or the board's own task. */
+export interface TaskRef {
+  id: string;
+  title: string;
+}
+
+export interface BoardActions {
+  openTaskPane(taskId: string): void;
+  openRunTerminal(task: TaskRef, run: RunView): void;
+  startRunOnTask(task: TaskCardView, agent: StartableAgent): void;
+  /** moon's board task `[start]`: a run that belongs to no card. */
+  startRunOnBoardTask(agent: StartableAgent): void;
+  refreshBoard(): void;
+}
+
+export interface BoardViewState {
+  query: string;
+  selectedTaskId: string | null;
+  draggingTaskId: string | null;
+  draggingColumnId: string | null;
+}
+
+/** A pause this long between two wheel events starts a new scroll gesture. */
+const WHEEL_GESTURE_GAP_MS = 200;
+
+export function renderBoardView(
+  container: HTMLElement,
+  board: BoardView,
+  state: BoardViewState,
+  actions: BoardActions,
+): void {
+  const scrollLeft = container.scrollLeft;
+  const listScrolls = new Map(
+    [...container.querySelectorAll<HTMLElement>(".card-list")].map((list) => [list.dataset.columnId, list.scrollTop]),
+  );
+  container.replaceChildren(
+    ...board.columns.map((column, index) => renderColumn(board, column, index, state, actions)),
+    renderAddColumnButton(actions),
+  );
+  renderBoardStripAbove(container, board, actions);
+  updateHookEditor(board, actions);
+  container.scrollLeft = scrollLeft;
+  for (const list of container.querySelectorAll<HTMLElement>(".card-list")) list.scrollTop = listScrolls.get(list.dataset.columnId) ?? 0;
+  lockWheelScrollToOneAxis(container);
+  renderFilterTally(board, state.query);
+}
+
+function renderColumn(board: BoardView, column: BoardColumn, index: number, state: BoardViewState, actions: BoardActions): HTMLElement {
+  const allCards = board.tasks.filter((task) => task.column === column.id);
+  const shown = allCards.filter((task) => doesTaskMatchQuery(task, state.query));
+  const list = createElement("div", { class: "card-list" });
+  list.dataset.columnId = column.id;
+  const heading = renderColumnHeading(
+    { board, column, index, cards: allCards, onNewTaskAtTop: () => showNewCardInput(list, column.id, "top", actions) },
+    actions,
+  );
+  const lineAbove = doesColumnDrawDayLines(column) ? createDayLineWalker() : () => null;
+  for (const task of shown) list.append(...[lineAbove(task), renderCard(board, task, state, actions)].filter((node) => node !== null));
+  if (allCards.length > 0 && shown.length === 0) {
+    list.append(createElement("div", { class: "column-note" }, `${allCards.length} hidden by the filter`));
+  }
+  const addAtBottom = createElement("button", { class: "add-card", title: "new task at the bottom" }, "+");
+  addAtBottom.addEventListener("click", () => showNewCardInput(list, column.id, "bottom", actions));
+  list.append(addAtBottom);
+  attachCardDropTarget(list, column.id, allCards, state, actions);
+  const section = createElement("section", { class: "column" }, heading, list);
+  section.dataset.columnId = column.id;
+  attachColumnDrag(heading, section, {
+    onDragStarted: () => (state.draggingColumnId = column.id),
+    onCanceled: () => {
+      state.draggingColumnId = null;
+      actions.refreshBoard();
+    },
+    onDropped: (orderedIds) => {
+      state.draggingColumnId = null;
+      api.reorderColumns(orderedIds).then(actions.refreshBoard, (error: unknown) => {
+        showError(error);
+        actions.refreshBoard();
+      });
+    },
+  });
+  return section;
+}
+
+/** moon's board task strip sits over the columns, outside their sideways scroll. */
+function renderBoardStripAbove(container: HTMLElement, board: BoardView, actions: BoardActions): void {
+  const strip = renderBoardStrip(board, actions);
+  const previous = container.previousElementSibling;
+  if (previous?.classList.contains("board-strip")) previous.replaceWith(strip);
+  else container.before(strip);
+}
+
+/** Cards dropped on a list land before the card under the pointer, counted in the full column. */
+function attachCardDropTarget(
+  list: HTMLElement,
+  columnId: string,
+  allCards: TaskCardView[],
+  state: BoardViewState,
+  actions: BoardActions,
+): void {
+  const findCardAfterPointer = (clientY: number): HTMLElement | null => {
+    const cards = [...list.querySelectorAll<HTMLElement>(".card:not(.dragging)")];
+    return cards.find((card) => {
+      const rect = card.getBoundingClientRect();
+      return clientY < rect.top + rect.height / 2;
+    }) ?? null;
+  };
+  list.addEventListener("dragover", (event) => {
+    if (!state.draggingTaskId) return;
+    event.preventDefault();
+    const marker = document.querySelector(".drop-marker") ?? createElement("div", { class: "drop-marker" });
+    const after = findCardAfterPointer(event.clientY);
+    list.insertBefore(marker, after ?? list.querySelector(".add-card"));
+  });
+  list.addEventListener("drop", (event) => {
+    event.preventDefault();
+    const taskId = state.draggingTaskId;
+    state.draggingTaskId = null;
+    document.querySelector(".drop-marker")?.remove();
+    if (!taskId) return;
+    const after = findCardAfterPointer(event.clientY);
+    const order = allCards.map((task) => task.id).filter((id) => id !== taskId);
+    const index = after?.dataset.taskId ? order.indexOf(after.dataset.taskId) : order.length;
+    api.moveTask(taskId, columnId, index < 0 ? order.length : index).then(actions.refreshBoard, showError);
+  });
+}
+
+function showNewCardInput(list: HTMLElement, columnId: string, end: ColumnEnd, actions: BoardActions): void {
+  list.querySelector(".new-card")?.remove();
+  const input = createElement("input", { class: "new-card", placeholder: "new task title, Enter to create" });
+  if (end === "top") list.prepend(input);
+  else list.insertBefore(input, list.querySelector(".add-card"));
+  input.focus();
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") input.remove();
+    if (event.key !== "Enter" || !input.value.trim()) return;
+    api.createTask(input.value, columnId, end).then(({ id }) => {
+      input.remove();
+      // The new card belongs on the board, not behind a filter typed before it existed.
+      clearBoardFilter();
+      actions.refreshBoard();
+      actions.openTaskPane(id);
+    }, showError);
+  });
+  input.addEventListener("blur", () => setTimeout(() => input.remove(), 150));
+}
+
+function renderAddColumnButton(actions: BoardActions): HTMLElement {
+  const button = createElement("button", { class: "add-column", title: "add a column" }, "+");
+  button.addEventListener("click", () =>
+    showNewColumnInput((ghost) => button.replaceWith(ghost), (ghost) => ghost.replaceWith(button), undefined, actions),
+  );
+  return button;
+}
+
+/** What a card shows is what it can be found by: title, notes, tags, and its tracker id. */
+function doesTaskMatchQuery(task: TaskCardView, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const trackerId = task.trackerUrl ? describeTrackerId(task.trackerUrl) : "";
+  return [task.title, task.notesPreview, trackerId, ...task.tags].some((text) => text.toLowerCase().includes(needle));
+}
+
+// ---- The filter bar: "N of M tasks" while a query is on, and × to show every task again ----
+
+function findFilterInput(): HTMLInputElement | null {
+  return document.getElementById("filter") as HTMLInputElement | null;
+}
+
+function clearBoardFilter(): void {
+  const filter = findFilterInput();
+  if (!filter || !filter.value) return;
+  filter.value = "";
+  filter.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function renderFilterTally(board: BoardView, query: string): void {
+  const filter = findFilterInput();
+  if (!filter) return;
+  let tally = document.getElementById("filter-tally");
+  if (!tally) {
+    tally = createElement("span", { id: "filter-tally", class: "filter-tally" });
+    filter.after(tally);
+  }
+  if (!query.trim()) {
+    tally.replaceChildren();
+    return;
+  }
+  const showing = board.tasks.filter((task) => doesTaskMatchQuery(task, query)).length;
+  const clear = createElement("button", { class: "icon-button", title: "show every task again" }, "×");
+  clear.addEventListener("click", clearBoardFilter);
+  tally.replaceChildren(showing ? `${showing} of ${board.tasks.length} tasks` : "no task matches", clear);
+}
+
+/**
+ * A trackpad scroll keeps the axis it started on for the whole gesture, as in moon: a column
+ * scrolled down does not also slide the board sideways.
+ */
+function lockWheelScrollToOneAxis(container: HTMLElement): void {
+  if (container.dataset.wheelLocked) return;
+  container.dataset.wheelLocked = "1";
+  let axis: "x" | "y" | null = null;
+  let lastWheelAt = 0;
+  container.addEventListener("wheel", (event) => {
+    if (event.ctrlKey) return;
+    const now = performance.now();
+    if (now - lastWheelAt > WHEEL_GESTURE_GAP_MS) axis = null;
+    lastWheelAt = now;
+    if (!axis) {
+      if (!event.deltaX && !event.deltaY) return;
+      axis = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? "x" : "y";
+    }
+    const offAxis = axis === "x" ? event.deltaY : event.deltaX;
+    if (!offAxis) return;
+    event.preventDefault();
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
+    if (axis === "x") {
+      container.scrollLeft += event.deltaX * scale;
+      return;
+    }
+    const list = (event.target as Element).closest<HTMLElement>(".card-list");
+    if (list) list.scrollTop += event.deltaY * scale;
+  }, { passive: false });
+}

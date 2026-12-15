@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { addReviewComment, findCommentsFile, readReviewComments } from "./review_comments.js";
+import { readReviewDiff } from "./review_diff.js";
+import { listRepoSubmodules, parseSubmoduleStatusPath, requireReviewableRepo } from "./submodules.js";
+
+function runGitIn(directory: string, args: string[]): void {
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "protocol.file.allow=always", "-C", directory, ...args], { stdio: "ignore" });
+}
+
+/** A repo with a submodule at libs/sub that has one changed and one new file. */
+function createRepoWithSubmodule(): string {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "lite-sub-")));
+  const sub = join(base, "sub");
+  const repo = join(base, "repo");
+  for (const directory of [sub, repo]) {
+    execFileSync("mkdir", ["-p", directory]);
+    runGitIn(directory, ["init", "-q"]);
+    writeFileSync(join(directory, "a.txt"), "one\n");
+    runGitIn(directory, ["add", "."]);
+    runGitIn(directory, ["commit", "-qm", "init"]);
+  }
+  runGitIn(repo, ["submodule", "add", "-q", sub, "libs/sub"]);
+  runGitIn(repo, ["commit", "-qm", "add sub"]);
+  appendFileSync(join(repo, "libs/sub/a.txt"), "two\n");
+  writeFileSync(join(repo, "libs/sub/new.txt"), "new\n");
+  return repo;
+}
+
+test("submodule status lines give their paths", () => {
+  assert.equal(parseSubmoduleStatusPath(" 15c000c281a8bf4635e34b4afad92d8d73e0bf49 vendor/sublib (heads/main)"), "vendor/sublib");
+  assert.equal(parseSubmoduleStatusPath("+15c000c2 libs/a b"), "libs/a b");
+  assert.equal(parseSubmoduleStatusPath("-15c000c2 not/checked/out"), "not/checked/out");
+  assert.equal(parseSubmoduleStatusPath(""), null);
+});
+
+test("the hub lists the repo, then each submodule with its changed files", () => {
+  const repo = createRepoWithSubmodule();
+  const [root, sub, ...rest] = listRepoSubmodules(repo);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(root, { name: "repo", path: ".", changedFiles: 1, unpushedCommits: 0 });
+  assert.deepEqual(sub, { name: "sub", path: "libs/sub", changedFiles: 2, unpushedCommits: 0 });
+  assert.equal(readReviewDiff(repo, { repo: "libs/sub" }).files.length, 2);
+});
+
+test("a task-less review reads only the repo or one of its submodules", () => {
+  const repo = createRepoWithSubmodule();
+  assert.equal(requireReviewableRepo(repo, "."), ".");
+  assert.equal(requireReviewableRepo(repo, "libs/sub"), "libs/sub");
+  assert.throws(() => requireReviewableRepo(repo, "../elsewhere"));
+  assert.throws(() => requireReviewableRepo(repo, "libs"));
+});
+
+test("a task-less review keeps its comments under .moontasks/repo_reviews, one file per repo", () => {
+  const repo = createRepoWithSubmodule();
+  assert.equal(findCommentsFile(repo, { repo: "." }), join(repo, ".moontasks/repo_reviews/root.json"));
+  assert.equal(findCommentsFile(repo, { repo: "libs/sub" }), join(repo, ".moontasks/repo_reviews/libs%2Fsub.json"));
+  const draft = { path: "a.txt", hunkId: "h", firstLine: 0, lastLine: 0, patchExcerpt: "", header: "@@", selection: "two", text: "why?" };
+  addReviewComment(repo, { repo: "libs/sub" }, draft);
+  assert.equal(readReviewComments(repo, { repo: "libs/sub" }).length, 1);
+  assert.equal(readReviewComments(repo, { repo: "." }).length, 0);
+});

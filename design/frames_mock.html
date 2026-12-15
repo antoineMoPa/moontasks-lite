@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>moontasks frames (mock of egui_frames)</title>
+<style>
+/* ---- Tokens ------------------------------------------------------------------------------
+   Each token names its source: FramesStyle field (style.rs) <- Palette field (theme.rs, dark()).
+   moon pins tab_height 18, close_size 12, font 11+1 in Palette::frames_style (theme.rs:411-430). */
+:root {
+  /* colors: theme.rs dark() */
+  --bg: #10141c;                 /* FramesStyle.background   <- Palette.bg */
+  --frame-fill: #171d27;         /* FramesStyle.frame_fill   <- Palette.panel */
+  --border: #303b4b;             /* FramesStyle.border       <- Palette.line */
+  --active-border: #ee8d68;      /* FramesStyle.active_border<- Palette.accent */
+  --tab-fill: #121822;           /* FramesStyle.tab_fill     <- Palette.control_bg (hovered tab) */
+  --active-tab-fill: #202938;    /* FramesStyle.active_tab_fill <- Palette.control_active_bg */
+  --text: #edf3fb;               /* FramesStyle.text         <- Palette.ink */
+  --inactive-text: #a9b6c4;      /* FramesStyle.inactive_text<- Palette.muted */
+  --accent: #ee8d68;             /* FramesStyle.accent       <- Palette.accent */
+  --close-hover: #ff8d83;        /* FramesStyle.close_hover  <- Palette.warn */
+  --code-bg: #0d121a;            /* Palette.code_bg (terminal body, mock only) */
+  --ok: #72d89c;                 /* Palette.added */
+  /* sizes: style.rs defaults, overridden by theme.rs where noted */
+  --tab-height: 18px;            /* FramesStyle.tab_height (theme.rs pins 18; default 24) */
+  --close-size: 12px;            /* FramesStyle.close_size (theme.rs pins 12; default 14) */
+  --tab-margin: 4px;             /* FramesStyle.tab_margin */
+  --tab-gap: 3px;                /* FramesStyle.tab_gap */
+  --divider: 5px;                /* FramesStyle.divider_thickness */
+  --frame-radius: 6px;           /* FramesStyle.corner_radius */
+  --max-tab-width: 170px;        /* FramesStyle.max_tab_width */
+  --font-size: 12px;             /* FramesStyle.font = SMALL_SIZE(11) + 1 */
+  --frame-border: 1px;           /* FRAME_BORDER (style.rs:94) */
+  --tab-radius: 4px;             /* literal CornerRadius::same(4) in draw_tab_body */
+  --tab-text-inset: 8px;         /* TAB_TEXT_INSET */
+  --tab-close-gap: 5px;          /* TAB_CLOSE_GAP */
+  --tab-close-inset: 4px;        /* TAB_CLOSE_INSET */
+  --tab-marker-space: 11px;      /* TAB_MARKER_SPACE */
+  --strip-height: calc(var(--frame-border) + var(--tab-margin) * 2 + var(--tab-height)); /* tab_strip_height() */
+  --body-inset: calc(var(--frame-border) + 1px);  /* pane_body() inset */
+  --hint-fill: color-mix(in srgb, var(--accent) 18%, transparent); /* accent.linear_multiply(0.18) */
+  --hint-stroke: 1.5px;          /* paint_hint stroke */
+  --hint-radius: 5px;            /* paint_hint corner */
+  --hint-shrink: 3px;            /* paint_hint hint.shrink(3.0) */
+  --workspace-inset: 8px;        /* mock only: window chrome seen in the screenshot (workspace.rs:30 has top 4) */
+  --mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --sans: -apple-system, "Segoe UI", Ubuntu, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: var(--font-size)/1.25 var(--sans); overflow: hidden; user-select: none; }
+#app { display: flex; flex-direction: column; height: 100%; }
+#wrap { flex: 1; min-height: 0; padding: var(--workspace-inset); padding-bottom: 0; }
+#workspace { position: relative; width: 100%; height: 100%; }
+#status { height: 24px; padding: 4px var(--workspace-inset); color: var(--inactive-text); font-size: 11px; }
+
+/* ---- Tree ----------------------------------------------------------------------------- */
+.split { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.split.row { flex-direction: row; }
+.split.column { flex-direction: column; }
+.split > .child { min-width: 0; min-height: 0; flex: 1 1 0; display: flex; } /* flex-grow set per size */
+.split > .child > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.divider { flex: 0 0 var(--divider); position: relative; z-index: 2; }
+.split.row > .divider { cursor: ew-resize; }
+.split.column > .divider { cursor: ns-resize; }
+.divider::after { content: ""; position: absolute; border-radius: 1px; background: var(--accent); opacity: 0; }
+.split.row > .divider::after { inset: 0 1.5px; }
+.split.column > .divider::after { inset: 1.5px 0; }
+.divider:hover::after, .divider.dragging::after { opacity: 1; }
+
+/* ---- Frame ---------------------------------------------------------------------------- */
+.frame { position: relative; display: flex; flex-direction: column; background: var(--frame-fill);
+  border: var(--frame-border) solid var(--border); border-radius: var(--frame-radius); overflow: hidden; }
+.frame.active { border-color: var(--active-border); } /* only drawn when frame count > 1 */
+.strip { flex: 0 0 var(--strip-height); height: var(--strip-height); display: flex; align-items: center;
+  padding: var(--tab-margin); padding-top: var(--tab-margin); gap: var(--tab-gap);
+  border-bottom: 1px solid var(--border); margin: 0 calc(var(--frame-border) * -1) 0; padding-left: calc(var(--tab-margin) + var(--frame-border));
+  padding-right: calc(var(--tab-margin) + var(--frame-border)); }
+.strip .start-inset { flex: 0 0 76px; } /* primary frame: room for the window's traffic lights */
+.tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--tab-gap);
+  overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.strip .end { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+
+.tab { position: relative; flex: 0 1 auto; height: var(--tab-height); display: flex; align-items: center;
+  border-radius: var(--tab-radius); color: var(--inactive-text); cursor: pointer;
+  padding-left: var(--tab-text-inset); padding-right: var(--tab-text-inset); }
+.tab.closable { padding-right: calc(var(--tab-close-gap) + var(--close-size) + var(--tab-close-inset)); }
+.tab:hover { background: var(--tab-fill); }
+.tab.selected { background: var(--active-tab-fill); color: var(--text); }
+.tab .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .marker { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 5px; flex: none; }
+.tab .close { position: absolute; right: var(--tab-close-inset); top: 50%; width: var(--close-size); height: var(--close-size);
+  transform: translateY(-50%); display: none; color: var(--inactive-text); }
+.tab.selected .close, .tab:hover .close { display: block; }
+.tab .close:hover { color: var(--close-hover); }
+.tab .close svg { display: block; width: 100%; height: 100%; }
+.tab.slot { border: 1px solid var(--border); background: transparent; } /* where a dragged tab came from / will land */
+.tab.slot > * { visibility: hidden; }
+.ghost { position: fixed; z-index: 50; pointer-events: none; background: var(--active-tab-fill); color: var(--text);
+  border: 1px solid var(--accent); border-radius: var(--tab-radius); height: var(--tab-height);
+  display: flex; align-items: center; padding: 0 var(--tab-text-inset); white-space: nowrap; cursor: grabbing; }
+
+.plus { flex: none; width: var(--tab-height); height: var(--tab-height); border-radius: 50%; background: var(--tab-fill);
+  color: var(--inactive-text); border: 0; padding: 0; font: 600 calc(var(--tab-height) * .72)/1 var(--sans);
+  display: grid; place-items: center; cursor: pointer; }
+.plus:hover { background: var(--active-tab-fill); color: var(--text); }
+.theme-switch { width: 17px; height: 15px; color: var(--inactive-text); cursor: pointer; }
+.theme-switch:hover { color: var(--accent); }
+
+.body { flex: 1 1 0; min-height: 0; margin: 0 1px 1px; overflow: hidden; position: relative; }
+.empty { display: grid; place-items: center; height: 100%; color: var(--inactive-text); font-size: 13px; }
+
+/* ---- Hints ---------------------------------------------------------------------------- */
+.hint { position: fixed; z-index: 40; pointer-events: none; background: var(--hint-fill);
+  border: var(--hint-stroke) solid var(--accent); border-radius: var(--hint-radius); }
+
+/* ---- Menu ----------------------------------------------------------------------------- */
+.menu { position: fixed; z-index: 60; background: var(--frame-fill); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px; min-width: 130px; box-shadow: 0 6px 18px #0008; }
+.menu button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text);
+  font: inherit; padding: 3px 7px; border-radius: 4px; cursor: pointer; }
+.menu button:hover { background: var(--active-tab-fill); }
+.menu hr { border: 0; border-top: 1px solid var(--border); margin: 3px 0; }
+
+/* ---- Pane contents (placeholders) ----------------------------------------------------- */
+.pane { height: 100%; padding: 8px 10px; overflow: hidden; }
+.pane.terminal { background: var(--code-bg); font: 12px/1.2 var(--mono); white-space: pre; color: var(--text); }
+.pane .muted { color: var(--inactive-text); }
+.pane .filter { width: 240px; height: 22px; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px;
+  color: var(--inactive-text); margin-bottom: 10px; }
+.cols { display: flex; gap: 14px; margin-top: 12px; }
+.col { flex: 1 1 0; min-width: 0; }
+.col h6 { margin: 0 0 8px; font-size: 10px; letter-spacing: .04em; color: var(--inactive-text); font-weight: 500; }
+.card { border: 1px solid var(--border); border-radius: 5px; padding: 8px 9px; margin-bottom: 8px; font-size: 13px; min-height: 44px; }
+.card.hot { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--frame-fill)); }
+.tag { display: inline-block; font-size: 10px; padding: 0 5px; border-radius: 3px; margin-right: 3px; background: #7ed0c230; }
+.tag.bug { background: #ff5a5048; }
+.pane h3 { margin: 0 0 6px; font-size: 13px; font-weight: 400; }
+.cursor { display: inline-block; width: 7px; height: 13px; background: var(--text); vertical-align: -2px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="wrap"><div id="workspace"></div></div>
+  <div id="status">drag a tab to a frame centre (move) or edge (split) - drag dividers - right-click a tab for split / close - "+" opens a shell</div>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================================
+   Port of egui_frames: Layout (layout.rs) + FramesView (frames.rs). No dependencies.
+   Constants mirror frames.rs:156-177 and layout.rs:11-14.
+   ========================================================================================= */
+const MIN_SPLIT_FRACTION = 0.1;      // layout.rs:11
+const DEFAULT_EDGE_SHARE = 0.35;     // layout.rs:14
+const WORKSPACE_EDGE_PX = 34;        // frames.rs:156
+const SIDE_EDGE_FRACTION = 0.22;     // frames.rs:159
+const UP_DOWN_EDGE_FRACTION = 0.38;  // frames.rs:163
+const DRAG_THRESHOLD_PX = 5;         // egui's default click-vs-drag slop is about 6px
+const MIN_COLUMN_WIDTH_PX = 320;     // moon workspace.rs:28
+const STRIP_HEIGHT_PX = 1 + 4 * 2 + 18;   // keep equal to --strip-height
+
+/* ---------- Layout: the tree, with no DOM ---------- */
+class Layout {
+  constructor() {
+    this.nextId = 1;
+    this.root = null;          // LayoutNode
+    this.frames = new Map();   // FrameId -> Frame
+    this.panes = new Map();    // PaneId -> Pane
+    this.activeFrame = 0;
+  }
+  takeId() { return this.nextId++; }
+  frameIds() { return collectFrameIds(this.root); }
+  primaryFrame() { return this.frameIds()[0] ?? this.activeFrame; }
+  frameOf(pane) { for (const f of this.frames.values()) if (f.panes.includes(pane)) return f.id; return null; }
+
+  createFrame() { const id = this.takeId(); this.frames.set(id, { id, panes: [], activePane: null }); return id; }
+  createRootFrame() { const id = this.createFrame(); this.root = { kind: "frame", frame: id }; this.activeFrame = id; return id; }
+
+  addPane(frame, payload, before = null) {
+    const id = this.takeId();
+    this.putPane(frame, id, payload, before);
+    return id;
+  }
+  addPaneBeside(frame, side, payload) {
+    const id = this.takeId();
+    this.putPaneBeside(frame, side, id, payload);
+    return id;
+  }
+  addPaneAgainstEdge(side, share, payload) {
+    const id = this.takeId();
+    this.putPaneAgainstEdge(side, share, id, payload);
+    return id;
+  }
+  putPane(frame, id, payload, before) {
+    const target = this.frames.get(frame);
+    if (!target) return;
+    let at = before == null ? -1 : target.panes.indexOf(before);
+    if (at < 0) at = target.panes.length;
+    target.panes.splice(at, 0, id);
+    target.activePane = id;
+    this.panes.set(id, payload);
+    this.activeFrame = frame;
+  }
+  putPaneBeside(frame, side, id, payload) {
+    const dir = sideDirection(side);
+    if (!dir) { this.putPane(frame, id, payload, null); return; }
+    const newFrame = this.createFrame();
+    this.root = insertFrameBeside(this.root, frame, newFrame, dir, sideOffset(side));
+    this.putPane(newFrame, id, payload, null);
+  }
+  putPaneAgainstEdge(side, share, id, payload) {
+    const dir = sideDirection(side);
+    if (!dir) { this.putPane(this.activeFrame, id, payload, null); return; }
+    share = Math.min(Math.max(share, MIN_SPLIT_FRACTION), 1 - MIN_SPLIT_FRACTION);
+    const newFrame = this.createFrame();
+    const leaf = { kind: "frame", frame: newFrame };
+    const atEnd = sideOffset(side) === 1;
+    const root = this.root;
+    if (root.kind === "split" && root.direction === dir) {
+      // a split already running the right way takes one more child; the others give up an equal part
+      const sizes = root.sizes.map(s => s * (1 - share));
+      if (atEnd) { root.children.push(leaf); sizes.push(share); }
+      else { root.children.unshift(leaf); sizes.unshift(share); }
+      root.sizes = sizes;
+    } else {
+      this.root = atEnd
+        ? { kind: "split", direction: dir, children: [root, leaf], sizes: [1 - share, share] }
+        : { kind: "split", direction: dir, children: [leaf, root], sizes: [share, 1 - share] };
+    }
+    this.putPane(newFrame, id, payload, null);
+  }
+  focusPane(pane) {
+    const frame = this.frameOf(pane);
+    if (frame == null) return;
+    this.frames.get(frame).activePane = pane;
+    this.activeFrame = frame;
+  }
+  setActiveFrame(frame) { if (this.frames.has(frame)) this.activeFrame = frame; }
+
+  /** Close a pane; its frame goes with it when emptied, except the last frame (layout.rs:464). */
+  closePane(pane) {
+    const frameId = this.frameOf(pane);
+    if (frameId == null) return null;
+    const onlyFrameLeft = this.frames.size === 1;
+    const frame = this.frames.get(frameId);
+    const closedAt = frame.panes.indexOf(pane);
+    frame.panes = frame.panes.filter(p => p !== pane);
+    if (frame.activePane === pane) {
+      // focus lands on the tab that slid into the closed one's place, else the one before it
+      frame.activePane = frame.panes[closedAt] ?? frame.panes[frame.panes.length - 1] ?? null;
+    }
+    const closed = this.panes.get(pane) ?? null;
+    this.panes.delete(pane);
+    if (frame.panes.length === 0 && !onlyFrameLeft) this.removeFrame(frameId);
+    return closed;
+  }
+  closeOtherPanes(keep) {
+    const frame = this.frames.get(this.frameOf(keep));
+    for (const p of [...frame.panes]) if (p !== keep) this.closePane(p);
+  }
+  movePaneToFrame(pane, frame, side, before) {
+    const source = this.frameOf(pane);
+    if (source == null) return;
+    const sourceCount = this.frames.get(source).panes.length;
+    if (side === "tabs") {
+      if (source === frame) { this.reorderPane(frame, pane, before); return; }
+      const taken = this.closePane(pane);
+      if (taken == null) return;
+      this.putPane(frame, pane, taken, before);
+      return;
+    }
+    if (source === frame && sourceCount === 1) return; // a lone tab on its own edge changes nothing
+    const taken = this.closePane(pane);
+    if (taken == null) return;
+    this.putPaneBeside(frame, side, pane, taken);
+  }
+  movePaneAgainstEdge(pane, side, share) {
+    if (this.frames.size === 1 && this.panes.size === 1) return;
+    const taken = this.closePane(pane);
+    if (taken == null) return;
+    this.putPaneAgainstEdge(side, share, pane, taken);
+  }
+  reorderPane(frameId, pane, before) {
+    const frame = this.frames.get(frameId);
+    frame.panes = frame.panes.filter(p => p !== pane);
+    let at = before == null ? -1 : frame.panes.indexOf(before);
+    if (at < 0) at = frame.panes.length;
+    frame.panes.splice(at, 0, pane);
+    frame.activePane = pane;
+    this.activeFrame = frameId;
+  }
+  setSplitSizes(path, sizes) { this.root = applySplitSizes(this.root, path, sizes); }
+  removeFrame(frame) {
+    this.frames.delete(frame);
+    this.root = removeFrameNode(this.root, frame);
+    const remaining = this.frameIds();
+    if (!remaining.includes(this.activeFrame) && remaining.length) this.activeFrame = remaining[0];
+  }
+}
+
+function collectFrameIds(node) { return node.kind === "frame" ? [node.frame] : node.children.flatMap(collectFrameIds); }
+function sideDirection(side) { return side === "left" || side === "right" ? "row" : side === "top" || side === "bottom" ? "column" : null; }
+function sideOffset(side) { return side === "left" || side === "top" ? 0 : 1; }
+function rescaleSizesToOne(sizes) {
+  const total = sizes.reduce((a, b) => a + b, 0);
+  return total <= 0 ? sizes.map(() => 1 / Math.max(sizes.length, 1)) : sizes.map(s => s / total);
+}
+function removeFrameNode(node, frame) {
+  if (node.kind !== "split") return node;
+  const at = node.children.findIndex(c => c.kind === "frame" && c.frame === frame);
+  if (at < 0) return { ...node, children: node.children.map(c => removeFrameNode(c, frame)) };
+  const children = node.children.filter((_, i) => i !== at);
+  const sizes = node.sizes.filter((_, i) => i !== at);
+  if (children.length === 1) return children[0];     // a split of one collapses into its child
+  return { ...node, children, sizes: rescaleSizesToOne(sizes) };
+}
+function insertFrameBeside(node, target, newFrame, direction, offset) {
+  const leaf = { kind: "frame", frame: newFrame };
+  if (node.kind === "frame") {
+    if (node.frame !== target) return node;
+    return { kind: "split", direction, children: offset === 0 ? [leaf, node] : [node, leaf], sizes: [0.5, 0.5] };
+  }
+  const at = node.children.findIndex(c => c.kind === "frame" && c.frame === target);
+  if (at < 0 || node.direction !== direction) {
+    return { ...node, children: node.children.map(c => insertFrameBeside(c, target, newFrame, direction, offset)) };
+  }
+  // same direction: the new frame becomes a sibling and takes half of the target's space
+  const children = [...node.children], sizes = [...node.sizes];
+  const half = (sizes[at] ?? 0.5) / 2;
+  sizes[at] = half;
+  children.splice(at + offset, 0, leaf);
+  sizes.splice(at + offset, 0, half);
+  return { ...node, children, sizes };
+}
+function applySplitSizes(node, path, newSizes) {
+  if (node.kind !== "split") return node;
+  if (path.length === 0) return { ...node, sizes: rescaleSizesToOne(newSizes.map(s => Math.max(s, MIN_SPLIT_FRACTION))) };
+  const [index, ...rest] = path;
+  return { ...node, children: node.children.map((c, i) => (i === index ? applySplitSizes(c, rest, newSizes) : c)) };
+}
+
+/* ---------- Geometry helpers (frames.rs drop_side / workspace_drop_side) ---------- */
+const rectContains = (r, p) => p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+
+/** Which part of a frame a point is in: strip -> tabs, edge bands -> split, well inside -> tabs. */
+function pickDropSide(frameRect, at) {
+  if (!rectContains(frameRect, at)) return null;
+  const stripBottom = frameRect.top + STRIP_HEIGHT_PX;
+  if (at.y < stripBottom) return "tabs";
+  const sideBand = Math.max(frameRect.width * SIDE_EDGE_FRACTION, 1);
+  const upDownBand = Math.max((frameRect.bottom - stripBottom) * UP_DOWN_EDGE_FRACTION, 1);
+  const d = {
+    left: (at.x - frameRect.left) / sideBand,
+    right: (frameRect.right - at.x) / sideBand,
+    top: (at.y - stripBottom) / upDownBand,
+    bottom: (frameRect.bottom - at.y) / upDownBand,
+  };
+  const nearest = Math.min(d.left, d.right, d.top, d.bottom);
+  if (nearest > 1) return "tabs";
+  return d.left === nearest ? "left" : d.right === nearest ? "right" : d.top === nearest ? "top" : "bottom";
+}
+
+/* ---------- FramesView: draws a Layout into the DOM and turns pointer gestures into layout calls ---------- */
+class FramesView {
+  /** @param {HTMLElement} host  @param {Layout} layout  @param {{renderPane:(p:object)=>string, renderEmpty:()=>string}} app */
+  constructor(host, layout, app) {
+    this.host = host; this.layout = layout; this.app = app;
+    this.edgeShare = DEFAULT_EDGE_SHARE;
+    this.drag = null;       // {pane, grabX, grabY, w, h, startX, startY, active, landing:{frame,index}|null, ghost}
+    this.menu = null;
+    this.hints = [];
+    this.divider = null;    // {path, index, horizontal, usable, startPos, sizes}
+    window.addEventListener("pointermove", e => this.handlePointerMove(e));
+    window.addEventListener("pointerup", e => this.handlePointerUp(e));
+    window.addEventListener("pointerdown", e => { if (!e.target.closest(".menu")) this.closeMenu(); }, true);
+    window.addEventListener("resize", () => this.renderWorkspace());
+  }
+
+  /* ----- drawing ----- */
+  renderWorkspace() {
+    this.host.replaceChildren(this.buildNode(this.layout.root, []));
+    this.paintDropHints();
+  }
+  buildNode(node, path) {
+    if (node.kind === "frame") return this.buildFrame(node.frame);
+    const el = document.createElement("div");
+    el.className = `split ${node.direction}`;
+    node.children.forEach((child, i) => {
+      const wrap = document.createElement("div");
+      wrap.className = "child";
+      wrap.style.flexGrow = String(node.sizes[i] ?? 1 / node.children.length);
+      wrap.appendChild(this.buildNode(child, [...path, i]));
+      el.appendChild(wrap);
+      if (i + 1 < node.children.length) {
+        const d = document.createElement("div");
+        d.className = "divider" + (this.divider && this.divider.path.join() === [...path].join() && this.divider.index === i ? " dragging" : "");
+        d.addEventListener("pointerdown", e => this.beginDividerDrag(e, node, path, i, el));
+        el.appendChild(d);
+      }
+    });
+    return el;
+  }
+  buildFrame(frameId) {
+    const frame = this.layout.frames.get(frameId);
+    const el = document.createElement("div");
+    el.className = "frame" + (this.layout.activeFrame === frameId && this.layout.frames.size > 1 ? " active" : "");
+    el.dataset.frame = frameId;
+    el.addEventListener("pointerdown", () => { this.layout.setActiveFrame(frameId); this.refreshActiveBorders(); });
+
+    const isPrimary = this.layout.primaryFrame() === frameId;
+    const strip = document.createElement("div");
+    strip.className = "strip";
+    if (isPrimary) strip.insertAdjacentHTML("beforeend", `<div class="start-inset"></div>`);
+    const tabs = document.createElement("div");
+    tabs.className = "tabs";
+    for (const pane of this.listTabsInDrawnOrder(frameId, frame.panes)) {
+      tabs.appendChild(pane === this.drag?.pane && this.drag.active ? this.buildTabSlot(pane) : this.buildTab(frameId, pane, frame.activePane === pane));
+    }
+    if (this.drag?.active && this.drag.landing?.frame === frameId && !frame.panes.includes(this.drag.pane)) { /* slot already inserted by listTabsInDrawnOrder */ }
+    strip.appendChild(tabs);
+    const end = document.createElement("div");
+    end.className = "end";
+    const plus = document.createElement("button");
+    plus.className = "plus"; plus.textContent = "+"; plus.title = "open a shell";
+    plus.addEventListener("click", () => this.requestNewTab(frameId));
+    end.appendChild(plus);
+    if (isPrimary) end.insertAdjacentHTML("beforeend", `<svg class="theme-switch" viewBox="0 0 17 15" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8.5" cy="7.5" r="3"/><path d="M8.5 1.5v1.5M8.5 12v1.5M2.5 7.5H4M13 7.5h1.5M4.3 3.3l1 1M11.7 10.7l1 1M4.3 11.7l1-1M11.7 4.3l1-1"/></svg>`);
+    strip.appendChild(end);
+    el.appendChild(strip);
+
+    const body = document.createElement("div");
+    body.className = "body";
+    const activePayload = frame.activePane != null ? this.layout.panes.get(frame.activePane) : null;
+    body.innerHTML = activePayload ? this.app.renderPane(activePayload) : this.app.renderEmpty();
+    el.appendChild(body);
+    return el;
+  }
+  buildTab(frameId, paneId, selected) {
+    const pane = this.layout.panes.get(paneId);
+    const el = document.createElement("div");
+    el.className = "tab closable" + (selected ? " selected" : "");
+    el.dataset.pane = paneId;
+    el.title = pane.hover ?? "";
+    el.innerHTML = `${pane.marker ? '<span class="marker"></span>' : ""}<span class="title"></span>` +
+      `<span class="close"><svg viewBox="0 0 12 12" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M3.2 3.2l5.6 5.6M8.8 3.2l-5.6 5.6"/></svg></span>`;
+    el.querySelector(".title").textContent = pane.title;
+    el.querySelector(".close").addEventListener("pointerdown", e => e.stopPropagation());
+    el.querySelector(".close").addEventListener("click", e => { e.stopPropagation(); this.closeFrameTab(paneId); });
+    el.addEventListener("pointerdown", e => { if (e.button === 0) this.beginTabDrag(e, paneId, el); });
+    el.addEventListener("mouseup", e => { if (e.button === 1) this.closeFrameTab(paneId); }); // middle-click closes
+    el.addEventListener("contextmenu", e => { e.preventDefault(); this.openTabMenu(e.clientX, e.clientY, frameId, paneId); });
+    return el;
+  }
+  buildTabSlot(paneId) {
+    const src = this.buildTab(this.layout.frameOf(paneId) ?? 0, paneId, false);
+    src.className = "tab slot closable";
+    return src;
+  }
+  /** Tabs of a frame as drawn now: a dragged tab leaves every strip and re-appears at its landing slot (frames.rs:1340). */
+  listTabsInDrawnOrder(frameId, panes) {
+    const d = this.drag;
+    if (!d?.active || !d.landing) return panes;
+    const rest = panes.filter(p => p !== d.pane);
+    if (d.landing.frame === frameId) rest.splice(Math.min(d.landing.index, rest.length), 0, d.pane);
+    return rest;
+  }
+  refreshActiveBorders() {
+    const many = this.layout.frames.size > 1;
+    this.host.querySelectorAll(".frame").forEach(f => f.classList.toggle("active", many && +f.dataset.frame === this.layout.activeFrame));
+  }
+
+  /* ----- layout events ----- */
+  closeFrameTab(pane) { this.layout.closePane(pane); this.renderWorkspace(); }
+  closeOtherFrameTabs(pane) { this.layout.closeOtherPanes(pane); this.renderWorkspace(); }
+  splitFrameRight(frame) { this.layout.addPaneBeside(frame, "right", this.app.createShell()); this.renderWorkspace(); }
+  splitFrameDown(frame) { this.layout.addPaneBeside(frame, "bottom", this.app.createShell()); this.renderWorkspace(); }
+  /** moon's "+": a right column while the workspace is one frame and wide enough, else another tab (workspace.rs:218). */
+  requestNewTab(frame) {
+    const rect = this.measureFrame(frame);
+    const fits = rect && rect.width * this.edgeShare >= MIN_COLUMN_WIDTH_PX && rect.width * (1 - this.edgeShare) >= MIN_COLUMN_WIDTH_PX;
+    if (this.layout.frames.size === 1 && fits) this.layout.addPaneAgainstEdge("right", this.edgeShare, this.app.createShell());
+    else this.layout.addPane(frame, this.app.createShell());
+    this.renderWorkspace();
+  }
+
+  /* ----- tab context menu (close entries are moon's; split entries are mock-only helpers) ----- */
+  openTabMenu(x, y, frame, pane) {
+    this.closeMenu();
+    const m = document.createElement("div");
+    m.className = "menu";
+    m.style.left = x + "px"; m.style.top = y + "px";
+    const add = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { this.closeMenu(); fn(); }; m.appendChild(b); };
+    add("close tab", () => this.closeFrameTab(pane));
+    add("close other tabs", () => this.closeOtherFrameTabs(pane));
+    m.appendChild(document.createElement("hr"));
+    add("split right", () => this.splitFrameRight(frame));
+    add("split down", () => this.splitFrameDown(frame));
+    document.body.appendChild(m);
+    this.menu = m;
+  }
+  closeMenu() { this.menu?.remove(); this.menu = null; }
+
+  /* ----- measuring ----- */
+  measureFrame(frameId) { const el = this.host.querySelector(`.frame[data-frame="${frameId}"]`); return el ? el.getBoundingClientRect() : null; }
+  measureWorkspace() { return this.host.getBoundingClientRect(); }
+  listFrameRects() { return [...this.host.querySelectorAll(".frame")].map(el => ({ frame: +el.dataset.frame, rect: el.getBoundingClientRect() })); }
+  isOverTabStrip(at) { return this.listFrameRects().some(({ rect }) => rectContains({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.top + STRIP_HEIGHT_PX }, at)); }
+
+  /** The outer band a drop lands against: wins over the frame beneath, loses to a tab strip (frames.rs:1274). */
+  pickWorkspaceDropSide(at) {
+    const w = this.measureWorkspace();
+    if (!rectContains(w, at) || this.layout.frames.size < 2 || this.isOverTabStrip(at)) return null;
+    const sides = [["left", at.x - w.left], ["right", w.right - at.x], ["top", at.y - w.top], ["bottom", w.bottom - at.y]];
+    const [side, dist] = sides.reduce((a, b) => (b[1] < a[1] ? b : a));
+    return dist <= WORKSPACE_EDGE_PX ? side : null;
+  }
+  /** Where a dragged tab would land among a strip's tabs: counts tab centres left of the pointer (frames.rs:1306). */
+  pickTabLanding(at) {
+    if (this.pickWorkspaceDropSide(at)) return null;
+    const hit = this.listFrameRects().find(({ rect }) => rectContains(rect, at));
+    if (!hit || pickDropSide(hit.rect, at) !== "tabs") return null;
+    const index = [...this.host.querySelectorAll(`.frame[data-frame="${hit.frame}"] .tab`)]
+      .filter(t => +t.dataset.pane !== this.drag.pane)
+      .filter(t => { const r = t.getBoundingClientRect(); return r.left + r.width / 2 < at.x; }).length;
+    return { frame: hit.frame, index };
+  }
+
+  /* ----- tab drag ----- */
+  beginTabDrag(e, pane, tabEl) {
+    const r = tabEl.getBoundingClientRect();
+    this.drag = { pane, grabX: e.clientX - r.left, grabY: e.clientY - r.top, w: r.width, h: r.height, startX: e.clientX, startY: e.clientY, active: false, landing: null, ghost: null };
+    this.layout.focusPane(pane);
+    this.refreshActiveBorders();
+    this.host.querySelectorAll(".tab").forEach(t => t.classList.toggle("selected", +t.dataset.pane === pane || (t.classList.contains("selected") && this.layout.frameOf(+t.dataset.pane) !== this.layout.frameOf(pane))));
+  }
+  handlePointerMove(e) {
+    if (this.divider) { this.moveDivider(e); return; }
+    const d = this.drag;
+    if (!d) return;
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_THRESHOLD_PX) return;
+      d.active = true;
+      d.ghost = document.createElement("div");
+      d.ghost.className = "ghost";
+      d.ghost.textContent = this.layout.panes.get(d.pane).title;
+      document.body.appendChild(d.ghost);
+    }
+    d.ghost.style.left = e.clientX - d.grabX + "px";
+    d.ghost.style.top = e.clientY - d.grabY + "px";
+    d.pointer = { x: e.clientX, y: e.clientY };
+    const landing = this.pickTabLanding(d.pointer);
+    const changed = JSON.stringify(landing) !== JSON.stringify(d.landing);
+    d.landing = landing;
+    if (changed || !this.host.querySelector(".tab.slot")) this.renderWorkspace(); else this.paintDropHints();
+  }
+  handlePointerUp(e) {
+    if (this.divider) { this.divider = null; this.renderWorkspace(); return; }
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    d.ghost?.remove();
+    this.clearDropHints();
+    if (d.active) this.finishTabDrag(d, { x: e.clientX, y: e.clientY });
+    this.renderWorkspace();
+  }
+  finishTabDrag(d, at) {
+    const edge = this.pickWorkspaceDropSide(at);
+    if (edge) { this.layout.movePaneAgainstEdge(d.pane, edge, this.edgeShare); return; }
+    const hit = this.listFrameRects().find(({ rect }) => rectContains(rect, at));
+    if (!hit) return; // released outside every frame: cancel
+    const side = pickDropSide(hit.rect, at);
+    let before = null;
+    if (side === "tabs") {
+      const index = d.landing?.frame === hit.frame ? d.landing.index : 0;
+      before = this.layout.frames.get(hit.frame).panes.filter(p => p !== d.pane)[index] ?? null;
+    }
+    this.layout.movePaneToFrame(d.pane, hit.frame, side, before);
+  }
+
+  /* ----- drop hints (frames.rs:1369-1432): half of the frame, or 30% of the workspace, shrunk by 3 ----- */
+  clearDropHints() { this.hints.forEach(h => h.remove()); this.hints = []; }
+  paintDropHints() {
+    this.clearDropHints();
+    const d = this.drag;
+    if (!d?.active || !d.pointer) return;
+    const at = d.pointer;
+    const edge = this.pickWorkspaceDropSide(at);
+    if (edge) {
+      const w = this.measureWorkspace();
+      this.showHint(edge === "left" ? { left: w.left, top: w.top, right: w.left + w.width * 0.3, bottom: w.bottom }
+        : edge === "right" ? { left: w.right - w.width * 0.3, top: w.top, right: w.right, bottom: w.bottom }
+        : edge === "top" ? { left: w.left, top: w.top, right: w.right, bottom: w.top + w.height * 0.3 }
+        : { left: w.left, top: w.bottom - w.height * 0.3, right: w.right, bottom: w.bottom });
+      return;
+    }
+    const hit = this.listFrameRects().find(({ rect }) => rectContains(rect, at));
+    if (!hit) return;
+    const side = pickDropSide(hit.rect, at);
+    if (!side || side === "tabs") return; // landing among tabs: the strip's gap is the hint
+    const r = hit.rect, mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2;
+    this.showHint(side === "left" ? { left: r.left, top: r.top, right: mx, bottom: r.bottom }
+      : side === "right" ? { left: mx, top: r.top, right: r.right, bottom: r.bottom }
+      : side === "top" ? { left: r.left, top: r.top, right: r.right, bottom: my }
+      : { left: r.left, top: my, right: r.right, bottom: r.bottom });
+  }
+  showHint(r) {
+    const s = 3, el = document.createElement("div");
+    el.className = "hint";
+    Object.assign(el.style, { left: r.left + s + "px", top: r.top + s + "px", width: r.right - r.left - 2 * s + "px", height: r.bottom - r.top - 2 * s + "px" });
+    document.body.appendChild(el);
+    this.hints.push(el);
+  }
+
+  /* ----- divider drag (frames.rs:473): trades space between the two neighbours only ----- */
+  beginDividerDrag(e, node, path, index, splitEl) {
+    e.preventDefault();
+    const horizontal = node.direction === "row";
+    const rect = splitEl.getBoundingClientRect();
+    const total = horizontal ? rect.width : rect.height;
+    const usable = Math.max(total - 5 * (node.children.length - 1), 1);
+    this.divider = { path, index, horizontal, usable, last: horizontal ? e.clientX : e.clientY };
+    this.renderWorkspace();
+  }
+  moveDivider(e) {
+    const dv = this.divider;
+    const pos = dv.horizontal ? e.clientX : e.clientY;
+    const delta = pos - dv.last;
+    if (delta === 0) return;
+    dv.last = pos;
+    let node = this.layout.root;
+    for (const i of dv.path) node = node.children[i];
+    const next = [...node.sizes];
+    next[dv.index] += delta / dv.usable;
+    next[dv.index + 1] -= delta / dv.usable;
+    this.layout.setSplitSizes(dv.path, next);
+    this.renderWorkspace();
+  }
+}
+
+/* =========================================================================================
+   Demo application: placeholders for the board, a task pane and a terminal.
+   ========================================================================================= */
+const demoApp = {
+  shellCount: 1,
+  createShell() { this.shellCount += 1; return { kind: "terminal", title: `Shell - ${this.shellCount}` }; },
+  renderEmpty() { return `<div class="empty">⌘K to execute a command</div>`; },
+  renderPane(p) {
+    if (p.kind === "board") return `<div class="pane"><div class="filter">Filter tasks</div><div class="muted">board &nbsp;<span style="color:var(--text)">[start]</span></div>
+      <div class="cols">
+        <div class="col"><h6>TODO</h6><div class="card">Add dark mode to settings<br><br><span class="tag">ui</span></div><div class="card">Write the parser<br><br><span class="tag">parser</span> <span class="tag">rust</span></div></div>
+        <div class="col"><h6>IN PROGRESS</h6><div class="card hot">Fix the login page<br><br><span class="tag bug">bug</span> <span class="tag">auth</span></div></div>
+        <div class="col"><h6>DONE</h6><div class="card">Drop the old API</div><div class="card">Fix the flaky sync test</div></div>
+      </div></div>`;
+    if (p.kind === "review") return `<div class="pane muted">review placeholder</div>`;
+    if (p.kind === "task") return `<div class="pane"><h3>Fix the login page</h3><span class="tag bug">bug</span> <span class="tag">auth</span><p class="muted">task pane placeholder</p></div>`;
+    return `<div class="pane terminal">$ moon\nmoon\n\nlunar dev tools.\n\nUsage:\n  moon tasks [&lt;target&gt;]   show task board\n  moon review [&lt;target&gt;]  start a review\n  moon shell [&lt;target&gt;]   start a shell\n\n$ <span class="cursor"></span></div>`;
+  },
+};
+
+const layout = new Layout();
+const boardFrame = layout.createRootFrame();
+layout.addPane(boardFrame, { kind: "review", title: "review" });
+layout.addPane(boardFrame, { kind: "board", title: "moontasks" });
+const taskPane = layout.addPaneBeside(boardFrame, "right", { kind: "task", title: "Task - Fix the login page" });
+const taskFrame = layout.frameOf(taskPane);
+const termPane = layout.addPaneBeside(taskFrame, "bottom", { kind: "terminal", title: "Shell - Fix the login page shell - 1" });
+const termFrame = layout.frameOf(termPane);
+layout.root = { kind: "split", direction: "row", sizes: [0.65, 0.35], children: [
+  { kind: "frame", frame: boardFrame },
+  { kind: "split", direction: "column", sizes: [0.4, 0.6], children: [{ kind: "frame", frame: taskFrame }, { kind: "frame", frame: termFrame }] },
+] };
+layout.setActiveFrame(termFrame);
+
+const view = new FramesView(document.getElementById("workspace"), layout, demoApp);
+view.renderWorkspace();
+window.moonFrames = { layout, view }; // for tests
+</script>
+</body>
+</html>

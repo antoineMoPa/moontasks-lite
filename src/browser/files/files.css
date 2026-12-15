@@ -1,0 +1,91 @@
+/* File tabs: moon's file_pane and file_tree look, dark tokens of src/native/theme.rs dark(). */
+.file-tab {
+  --ft-panel: #171d27; --ft-line: #303b4b; --ft-accent: #ee8d68; --ft-ink: #edf3fb; --ft-muted: #a9b6c4;
+  --ft-warn: #ff8d83; --ft-active: #202938; --ft-hover: #212834; --ft-code-bg: #0d121a; --ft-control: #121822;
+  display: flex; background: var(--ft-panel); color: var(--ft-ink); font-size: 13px; overflow: hidden;
+}
+.quiet-button { color: var(--ft-ink, #edf3fb); font-size: 12.5px; padding: 1px 3px; border-radius: 3px; white-space: nowrap; }
+.quiet-button:hover { color: var(--ft-accent, #ee8d68); }
+
+/* The tree down the left. */
+.file-tree { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; padding: 4px 0; border-right: 1px solid var(--ft-line); background: var(--ft-panel); user-select: none; }
+.file-tree-heading { display: flex; align-items: center; gap: 2px; padding: 0 10px 0 7px; height: 20px; }
+.file-tree-arrows { display: inline-flex; gap: 2px; margin-right: 4px; }
+.file-tree-arrow { width: 12px; height: 16px; color: var(--ft-ink); }
+.file-tree-arrow.nowhere { color: var(--ft-line); cursor: default; }
+.file-tree-arrow svg { display: block; width: 12px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.file-tree-arrow:not(.nowhere):hover svg { stroke-width: 1.8; }
+.file-tree-title { font-size: 10.5px; color: var(--ft-muted); letter-spacing: .02em; }
+.file-tree-filter-row { padding: 2px 10px 4px; }
+.file-tree-filter { width: 100%; font-size: 11.5px; background: var(--ft-code-bg); border: 1px solid var(--ft-line); border-radius: 2px; padding: 2px 5px; color: var(--ft-ink); outline: none; }
+.file-tree-filter:focus { border-color: var(--ft-accent); }
+.file-tree-rows { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.file-tree-row { display: flex; align-items: center; height: 22px; padding-right: 10px; cursor: pointer; font-size: 12.5px; color: var(--ft-ink); white-space: nowrap; }
+.file-tree-row.folder { color: var(--ft-muted); }
+.file-tree-row:hover { background: var(--ft-hover); }
+.file-tree-row.current { background: var(--ft-active); color: var(--ft-accent); }
+.file-tree-row.ignored .file-tree-name { opacity: .5; }
+.file-tree-chevron { flex: none; width: 12px; height: 22px; position: relative; }
+.file-tree-chevron.folded::before { content: ""; position: absolute; left: 1.5px; top: 7px; border: 4px solid transparent; border-left: 5px solid var(--ft-muted); border-right: 0; }
+.file-tree-chevron.open::before { content: ""; position: absolute; left: 0; top: 8.5px; border: 4px solid transparent; border-top: 5px solid var(--ft-muted); border-bottom: 0; }
+.file-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.file-tree-note { padding: 4px 10px; font-size: 11px; color: var(--ft-muted); }
+.file-tree-footer { display: flex; gap: 2px; padding: 3px 6px 0; border-top: 1px solid var(--ft-line); height: 24px; align-items: center; }
+.file-tree-footer .quiet-button { font-size: 11.5px; }
+.file-tree-edge { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: ew-resize; z-index: 2; }
+.file-tree-edge:hover, .file-tree-edge.dragging { background: linear-gradient(90deg, transparent 2.5px, var(--ft-accent) 2.5px, var(--ft-accent) 3.5px, transparent 3.5px); }
+
+/* The file: header, then what it shows. */
+.file-body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 10px 0; }
+.file-header { flex: none; display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--ft-line); min-height: 26px; }
+.file-header-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.file-header-right { flex: none; display: flex; align-items: center; gap: 4px; }
+.file-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; user-select: text; }
+.file-note { font-size: 10px; margin-right: 4px; }
+.file-note.muted { color: var(--ft-muted); }
+.file-note.warn { color: var(--ft-warn); }
+.file-error { flex: none; color: var(--ft-warn); padding: 6px 0; font-size: 12.5px; white-space: pre-wrap; }
+.file-content { flex: 1; min-height: 0; position: relative; margin-top: 4px; }
+.file-content > * { position: absolute; inset: 0; overflow: auto; }
+.file-editor { overflow: hidden; }
+.file-editor .cm-editor { height: 100%; }
+.file-status { display: flex; padding: 8px 0; color: var(--ft-muted); font-size: 12.5px; }
+.file-spinner { width: 14px; height: 14px; border: 2px solid var(--ft-line); border-top-color: var(--ft-accent); border-radius: 50%; animation: file-spin .8s linear infinite; display: inline-block; }
+@keyframes file-spin { to { transform: rotate(360deg); } }
+.file-picture { display: grid; place-items: center; padding: 12px; background: repeating-conic-gradient(#1b2230 0 25%, #151b25 0 50%) 0 0 / 16px 16px; }
+.file-picture img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* The passphrase question (moon's encrypted.rs). */
+.file-ask-slot:empty { display: none; }
+.file-passphrase { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 6px; }
+.file-passphrase-question { font-size: 13px; margin-bottom: 4px; }
+.file-passphrase-field { width: 260px; height: 22px; background: var(--ft-code-bg); border: 1px solid var(--ft-line); border-radius: 2px; padding: 0 4px; color: var(--ft-ink); outline: none; font-size: 13px; }
+.file-passphrase-field:focus { border-color: var(--ft-accent); }
+.file-passphrase-actions { display: flex; gap: 4px; align-items: center; min-height: 22px; }
+.file-passphrase-refusal { color: var(--ft-warn); font-size: 10px; white-space: pre-wrap; }
+
+/* The JSON tree (moon's json_tree.rs). */
+.json-tree { font: 12px/1.6 Hack, ui-monospace, Menlo, monospace; padding: 4px 0 40px; }
+.json-fold { margin-left: 0; }
+.json-fold > .json-fold, .json-fold > .json-leaf { margin-left: 16px; }
+.json-fold > summary { cursor: pointer; color: var(--ft-ink); font-size: 13px; }
+.json-key { color: var(--ft-muted); }
+.json-string { color: #72d89c; }
+.json-null { color: var(--ft-muted); }
+.json-plain { color: var(--ft-ink); }
+
+/* The rendered markdown page (moon's markdown_page.rs PAGE_STYLE, dark, on the pane). */
+.md-page { --md-fg: #e6edf3; --md-muted: #9198a1; --md-line: #3d444d; --md-soft: rgba(127,127,127,.08); --md-link: #4493f8;
+  background: var(--ft-panel); color: var(--md-fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; user-select: text; }
+.md-page main { max-width: 900px; margin: 0 auto; padding: 32px 16px 64px; overflow-wrap: break-word; }
+.md-page a { color: var(--md-link); }
+.md-page h1, .md-page h2 { border-bottom: 1px solid var(--md-line); padding-bottom: .3em; }
+.md-page img, .md-page video { max-width: 100%; height: auto; }
+.md-page code { font: 85% ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--md-soft); padding: .2em .4em; border-radius: 6px; }
+.md-page pre { background: var(--md-soft); padding: 16px; border-radius: 6px; overflow-x: auto; }
+.md-page pre code { padding: 0; background: none; }
+.md-page blockquote { margin: 0; padding: 0 1em; color: var(--md-muted); border-left: .25em solid var(--md-line); }
+.md-page table { border-collapse: collapse; width: 100%; }
+.md-page th, .md-page td { border: 1px solid var(--md-line); padding: 6px 13px; vertical-align: top; overflow-wrap: anywhere; min-width: 4.5em; }
+.md-page tr:nth-child(2n) { background: var(--md-soft); }
+.md-page hr { border: 0; border-top: 1px solid var(--md-line); }

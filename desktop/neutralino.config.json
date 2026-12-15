@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
+  "applicationId": "com.moontasks.lite",
+  "version": "0.1.0",
+  "defaultMode": "window",
+  "port": 0,
+  "documentRoot": "/bootstrap/",
+  "url": "/",
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "tokenSecurity": "one-time",
+  "nativeAllowList": ["window.setMainMenu"],
+  "dataLocation": "system",
+  "logging": { "enabled": false, "writeToLogFile": false },
+  "modes": {
+    "window": {
+      "title": "moontasks-lite",
+      "width": 1440,
+      "height": 900,
+      "minWidth": 640,
+      "minHeight": 400,
+      "center": true,
+      "icon": "/bootstrap/icon.png",
+      "enableInspector": false,
+      "extendUserAgentWith": "moontasks-lite-desktop",
+      "exitProcessOnClose": true
+    }
+  },
+  "cli": {
+    "binaryName": "moontasks-lite",
+    "resourcesPath": "/bootstrap/",
+    "binaryVersion": "6.11.0",
+    "clientVersion": "6.11.0"
+  }
+}

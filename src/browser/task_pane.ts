@@ -43,7 +43,10 @@ export function createTaskPane(taskId: string, actions: TaskPaneActions): TaskPa
     notes.value = lastSaved = text;
     notes.disabled = false;
   }, showError);
+  // Bumped on each keystroke: a read sent before it holds older text than the box.
+  let notesEdits = 0;
   notes.addEventListener("input", () => {
+    notesEdits += 1;
     savedState.textContent = "editing…";
     window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
@@ -56,6 +59,12 @@ export function createTaskPane(taskId: string, actions: TaskPaneActions): TaskPa
   });
 
   let lastBoard: BoardView | null = null;
+  let headWaitsForRename = false;
+  head.addEventListener("focusout", () => setTimeout(() => {
+    if (!headWaitsForRename || head.contains(document.activeElement)) return;
+    headWaitsForRename = false;
+    if (lastBoard) updateTaskPane(lastBoard);
+  }));
   const updateTaskPane = (board: BoardView) => {
     lastBoard = board;
     const task = board.tasks.find((candidate) => candidate.id === taskId);
@@ -66,16 +75,19 @@ export function createTaskPane(taskId: string, actions: TaskPaneActions): TaskPa
     }
     // The title, then the notes, then the rest: the notes are what a task is read for.
     const [title, ...rest] = renderTaskDetails(task, board, actions);
-    head.replaceChildren(...(title ? [title] : []));
+    // A title being renamed lives in the head: redraw it once the rename box lets go.
+    if (head.contains(document.activeElement)) headWaitsForRename = true;
+    else head.replaceChildren(...(title ? [title] : []));
     details.replaceChildren(...rest);
     // Someone else changed notes.md while this box holds no unsaved edits: show theirs.
     if (document.activeElement !== notes && notes.value === lastSaved) {
+      const editsAtRead = notesEdits;
       api.readNotes(taskId).then(({ notes: text }) => {
-        if (document.activeElement !== notes && notes.value === lastSaved) notes.value = lastSaved = text;
+        if (editsAtRead !== notesEdits || document.activeElement === notes || notes.value !== lastSaved) return;
+        notes.value = lastSaved = text;
       }, () => undefined);
     }
   };
-  void lastBoard;
   return { element, updateTaskPane };
 }
 

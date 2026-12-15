@@ -5,7 +5,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import type { DiffFile, DiffHunk, DiffLine, ReviewDiff } from "../board_types.js";
+import type { DiffFile, DiffHunk, DiffLine, FileStage, ReviewDiff } from "../board_types.js";
+import { readFileStages } from "../commit/commit_state.js";
 import { UserError } from "../store/board_file.js";
 
 /** What a review shows: a repo under the board (`.` when none is named) and a commit, or its local changes. */
@@ -47,9 +48,19 @@ export function readReviewDiff(boardRepo: string, review: ReviewSource | null): 
       .map((path) => describeNewFile(repoPath, path))
       .filter((file): file is DiffFile => file !== null);
     files = [...tracked, ...untracked].sort((a, b) => a.path.localeCompare(b.path));
+    markFileStages(files, readFileStages(repoPath));
   }
   pairMovedFiles(files);
   return { repoLabel: review?.repo ?? ".", repoPath, commit, files };
+}
+
+/** A file git saw renamed stands on both paths: one stage when they agree, partial when not. */
+function markFileStages(files: DiffFile[], stages: Map<string, FileStage>): void {
+  for (const file of files) {
+    const paths = file.status === "renamed" && file.movedFrom ? [file.path, file.movedFrom] : [file.path];
+    const found = new Set(paths.map((path) => stages.get(path) ?? "unstaged"));
+    file.stage = found.size === 1 ? [...found][0]! : "partial";
+  }
 }
 
 /** Parse `git diff` / `git show` output into files and hunks. */

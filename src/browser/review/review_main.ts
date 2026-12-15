@@ -10,6 +10,7 @@ import { createElement, showError } from "../dom_helpers.js";
 import { drawReviewMinimap } from "./review_minimap.js";
 import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
+import { runWhenPointerIsUp } from "../pointer_hold.js";
 import { describeTarget, renderDiffView, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
 
 const params = new URLSearchParams(location.search);
@@ -121,7 +122,8 @@ async function reloadReview(): Promise<void> {
     state = state
       ? { ...state, data, target: keepTargetIfRunning(state.target, data) }
       : { data, selection: null, composerOpen: false, composerText: "", target: chooseDefaultTarget(data), collapsedFiles: new Set() };
-    renderReviewPage();
+    // The press that focused the window may still be held: rebuilding its button now would eat the click.
+    runWhenPointerIsUp(renderReviewPage);
   } catch (error) {
     diff.replaceChildren(createElement("div", { class: "empty-review" }, error instanceof Error ? error.message : String(error)));
   }
@@ -214,11 +216,10 @@ function renderFileRow(file: DiffFile, index: number, data: ReviewPageData): HTM
   const moved = file.movedFrom ? `\nmoved from ${file.movedFrom}` : file.movedTo ? `\nmoved to ${file.movedTo}` : "";
   const hunkIds = new Set(file.hunks.map((hunk) => hunk.id));
   const notes = comments.filter((comment) => hunkIds.has(comment.hunkId) && !comment.resolved).length;
-  const dotClass = file.status === "added" ? "dot--staged" : file.status === "deleted" ? "dot--unstaged" : "dot--partial";
   const row = createElement(
     "div",
     { class: "file-row", title: `${data.diff.repoPath}/${file.path}${moved}\n⌘-click to open the file` },
-    createElement("span", { class: `dot ${dotClass}` }),
+    renderFileDot(file),
     createElement("span", { class: "file-row__name" }, file.path.slice(file.path.lastIndexOf("/") + 1)),
     createElement(
       "span",
@@ -233,6 +234,37 @@ function renderFileRow(file: DiffFile, index: number, data: ReviewPageData): HTM
     else document.getElementById(`file-${index}`)?.scrollIntoView({ block: "start" });
   });
   return row;
+}
+
+/** Local changes: the dot is the file's stage, and a click stages or unstages it whole. A commit's
+ * files keep the old meaning - added, deleted, changed - and do nothing on click. */
+function renderFileDot(file: DiffFile): HTMLElement {
+  if (!file.stage) {
+    const kindClass = file.status === "added" ? "dot--staged" : file.status === "deleted" ? "dot--unstaged" : "dot--partial";
+    return createElement("span", { class: `dot ${kindClass}` });
+  }
+  const hint = file.stage === "staged" ? "staged - click to unstage" : file.stage === "partial" ? "partly staged - click to stage it all" : "not staged - click to stage";
+  const dot = createElement("span", { class: `dot dot--clickable dot--${file.stage}`, title: hint });
+  dot.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleFileStage(file);
+  });
+  return dot;
+}
+
+/** moon's rule: staged goes back to unstaged; unstaged or half-staged is staged whole. The dot
+ * wears the answer from the click on, until the reloaded diff says what git did. */
+function toggleFileStage(file: DiffFile): void {
+  const stage = file.stage !== "staged";
+  const paths = file.status === "renamed" && file.movedFrom ? [file.path, file.movedFrom] : [file.path];
+  file.stage = stage ? "staged" : "unstaged";
+  renderReviewPage();
+  api.setFileStaging(reviewRef, paths, stage)
+    .catch(showError)
+    .finally(() => {
+      void reloadReview();
+      commitPanel?.refreshCommitPanel();
+    });
 }
 
 /** moon's commit pane, down the right so the review it commits stays on screen. */

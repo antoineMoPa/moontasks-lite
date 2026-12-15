@@ -7,6 +7,7 @@ import type { CommitPanelData, CommitRunKind, CommitRunView, CommitState } from 
 import { api, type ReviewRef } from "../api_client.js";
 import { createElement, showError } from "../dom_helpers.js";
 import { createTerminalTab, type TerminalTab } from "../terminal_tab.js";
+import { runWhenPointerIsUp } from "../pointer_hold.js";
 
 const STATE_POLL_MS = 1500;
 const RUN_POLL_MS = 300;
@@ -31,6 +32,8 @@ export interface CommitPanelHooks {
 export interface CommitPanel {
   element: HTMLElement;
   disposeCommitPanel(): void;
+  /** Something outside the panel changed the index: show what is staged now. */
+  refreshCommitPanel(): void;
 }
 
 /** Joins several reviews' messages: every subject first, one per line, then every paragraph. */
@@ -81,7 +84,8 @@ export function createCommitPanel(ref: ReviewRef, hooks: CommitPanelHooks): Comm
       errorLine.textContent = "";
       fillInRequestedMessage(next.requestedMessage);
       if (!run && next.run && next.run.exitCode === null) followRun(next.run);
-      renderCommitPanel();
+      // A poll landing mid-click would swap the pressed button out and eat the click.
+      runWhenPointerIsUp(renderCommitPanel);
     } catch (error) {
       errorLine.textContent = error instanceof Error ? error.message : String(error);
     }
@@ -142,7 +146,10 @@ export function createCommitPanel(ref: ReviewRef, hooks: CommitPanelHooks): Comm
     const unstaged = state?.unstagedCount ?? 0;
     row.push(createButton(`stage all (${unstaged})`, !running && unstaged > 0,
       unstaged ? "git add -A: the whole working tree goes in the commit" : "everything is staged already",
-      () => api.stageEveryChange(ref).then(refreshCommitPanel, showError)));
+      () => api.stageEveryChange(ref).then(() => {
+        hooks.reloadReview();
+        return refreshCommitPanel();
+      }, showError)));
 
     row.push(createButton("commit", canCommit, canCommit || running ? "git commit with this message" : "a commit takes a staged change and a message",
       () => startRun("commit", commitMessage, false)));
@@ -255,6 +262,7 @@ export function createCommitPanel(ref: ReviewRef, hooks: CommitPanelHooks): Comm
       clearInterval(statePoll);
       terminal?.disposeTerminal();
     },
+    refreshCommitPanel: () => void refreshCommitPanel(),
   };
 }
 

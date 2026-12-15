@@ -22,7 +22,10 @@ const PANE_FOCUS_WAIT_MS = 2000;
 
 export function renderCard(board: BoardView, task: TaskCardView, state: BoardViewState, actions: BoardActions): HTMLElement {
   const title = createElement("div", { class: "card-title", title: "double click to rename" }, task.title);
-  title.addEventListener("dblclick", (event) => {
+  // The first click opens the task's pane, which redraws the board: the second click lands on a
+  // new title, so the browser fires no dblclick. Its click still counts as the second one.
+  title.addEventListener("click", (event) => {
+    if (event.detail < 2) return;
     event.stopPropagation();
     editTextInPlace(title, task.title, (value) => api.renameTask(task.id, value).then(actions.refreshBoard, showError));
   });

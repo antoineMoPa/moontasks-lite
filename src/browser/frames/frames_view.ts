@@ -112,7 +112,9 @@ export class FramesView {
   }
 
   renderWorkspace(): void {
+    const restoreFocus = captureFocusInside(this.host);
     this.host.replaceChildren(this.buildNode(this.layout.root, []));
+    restoreFocus();
     this.paintDropHints();
     this.tellPanesWhetherShown();
   }
@@ -493,4 +495,29 @@ export class FramesView {
     for (const index of path) element = (element?.querySelectorAll<HTMLElement>(":scope > .fr-child")[index]?.firstElementChild as HTMLElement | null) ?? null;
     return element;
   }
+}
+
+/**
+ * Rebuilding the tree moves every pane's element, and a moved element loses the keyboard:
+ * a note or title being typed would stop taking keys. Returns what puts focus, caret and scroll back.
+ */
+function captureFocusInside(host: HTMLElement): () => void {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || focused === host || !host.contains(focused)) return () => undefined;
+  const field = focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement ? focused : null;
+  const selection = field ? [field.selectionStart, field.selectionEnd, field.selectionDirection] as const : null;
+  const { scrollTop, scrollLeft } = focused;
+  return () => {
+    if (!focused.isConnected || document.activeElement === focused) return;
+    focused.focus({ preventScroll: true });
+    focused.scrollTop = scrollTop;
+    focused.scrollLeft = scrollLeft;
+    if (field && selection && selection[0] !== null && selection[1] !== null) {
+      try {
+        field.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
+      } catch {
+        // Inputs such as type=number have no caret to put back.
+      }
+    }
+  };
 }

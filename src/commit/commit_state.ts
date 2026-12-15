@@ -2,7 +2,7 @@
 // read with plain git.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import type { CommitState } from "../board_types.js";
+import type { CommitState, FileStage } from "../board_types.js";
 
 const MAP_STATUS_LETTER_TO_KIND: Record<string, "added" | "deleted" | "modified"> = { A: "added", D: "deleted", M: "modified", T: "modified" };
 const GH_CHECK_TTL_MS = 60_000;
@@ -83,4 +83,29 @@ function isGhInstalled(): boolean {
 
 export function stageEveryChange(repoPath: string): void {
   runGit(repoPath, ["add", "-A"]);
+}
+
+/** Each changed path's stage, from `git status --porcelain -z`: index letter, worktree letter. */
+export function parseFileStages(output: string): Map<string, FileStage> {
+  const stages = new Map<string, FileStage>();
+  for (const record of output.split("\0")) {
+    if (record.length < 4) continue;
+    const index = record[0]!;
+    const worktree = record[1]!;
+    const inIndex = index !== " " && index !== "?";
+    const inWorktree = worktree !== " ";
+    stages.set(record.slice(3), inIndex && inWorktree ? "partial" : inIndex ? "staged" : "unstaged");
+  }
+  return stages;
+}
+
+export function readFileStages(repoPath: string): Map<string, FileStage> {
+  return parseFileStages(runGit(repoPath, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]));
+}
+
+/** moon's dot click: the whole file goes in the index, or comes out of it. Paths are taken literally. */
+export function setFileStaging(repoPath: string, paths: string[], stage: boolean): void {
+  if (!paths.length) return;
+  if (stage) runGit(repoPath, ["--literal-pathspecs", "add", "-A", "--", ...paths]);
+  else runGit(repoPath, ["--literal-pathspecs", "reset", "-q", "--", ...paths]);
 }

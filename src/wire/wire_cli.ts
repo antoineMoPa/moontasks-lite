@@ -16,6 +16,7 @@ import {
   describeSocketPath,
   findLiteServersOfRepo,
   findMoonWindowsOfRepo,
+  readLiteServerRepo,
   type ShownWanted,
   WINDOW_ENV,
 } from "./instance_socket.js";
@@ -319,12 +320,16 @@ function listBoardAgents(repoPath: string): string {
 
 /**
  * moon's `moon_for_board`: a moon window on the repo first, then the process whose shell this
- * is (MOON_INSTANCE, a lite server or `moon serve`), then any lite server on the repo.
+ * is (MOON_INSTANCE, a lite server or `moon serve`) unless it is a lite server of another repo,
+ * then any lite server on the repo.
  */
 function findProcessForBoard(repoPath: string): number | null {
   const window = findMoonWindowsOfRepo(repoPath)[0];
   if (window !== undefined) return window;
   const ownProcess = Number(process.env[WINDOW_ENV]);
-  if (Number.isInteger(ownProcess) && ownProcess > 0 && existsSync(describeSocketPath(ownProcess))) return ownProcess;
+  // A lite server on another repo would refuse the board: a shell of it asks this repo's own.
+  const ownRepo = Number.isInteger(ownProcess) && ownProcess > 0 ? readLiteServerRepo(ownProcess) : null;
+  const servesThisBoard = ownRepo === null || ownRepo === repoPath;
+  if (Number.isInteger(ownProcess) && ownProcess > 0 && servesThisBoard && existsSync(describeSocketPath(ownProcess))) return ownProcess;
   return findLiteServersOfRepo(repoPath)[0] ?? null;
 }

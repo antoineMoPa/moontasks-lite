@@ -83,6 +83,10 @@ code { font-family: var(--font-code); }
 .file-row__staged { font-size: var(--tiny-size); color: var(--muted); margin-left: 8px; }
 .dot { position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; }
 .dot--staged { background: var(--staged); } .dot--unstaged { background: var(--unstaged); } .dot--partial { background: var(--partial); }
+/* The staging dot: a hit area wider than the 6px it draws, and a ring on hover. */
+.dot--clickable { cursor: pointer; }
+.dot--clickable::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.dot--clickable:hover { box-shadow: 0 0 0 2px var(--control-active-bg), 0 0 0 3px currentColor; color: var(--muted); }
 .divider { height: 1px; background: var(--line); margin: 10px 0 8px; }
 .commit-row { padding: 4px 6px; border-radius: var(--radius); margin: 4px 0 6px; }
 .commit-row.is-active { background: var(--control-active-bg); }

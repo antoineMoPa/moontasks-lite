@@ -42,7 +42,10 @@ export function editTextInPlace(
     if (event.key === "Enter") finish(true);
     if (event.key === "Escape") finish(false);
   });
-  input.addEventListener("blur", () => finish(true));
+  // A redraw that moves the box blurs it and hands focus back right away: only a blur that lasts ends the edit.
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement !== input) finish(true);
+  }));
 }
 
 /** A small menu under `anchor`; a click anywhere else closes it. */

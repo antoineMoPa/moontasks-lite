@@ -77,6 +77,7 @@ export const api = {
   noteWindowFocus: (focused: boolean) => requestJson("POST", "/api/hooks/focus", { focused }),
   readCommitPanel: (ref: ReviewRef) => requestJson<CommitPanelData>("GET", `/api/commit?${describeReviewQuery(ref)}`),
   stageEveryChange: (ref: ReviewRef) => requestJson("POST", "/api/commit/stage-all", ref),
+  setFileStaging: (ref: ReviewRef, paths: string[], stage: boolean) => requestJson("POST", "/api/commit/stage-file", { ...ref, paths, stage }),
   startCommitRun: (ref: ReviewRef, kind: CommitRunKind, message: string | null, pushesFirst: boolean) =>
     requestJson<CommitRunView>("POST", "/api/commit/runs", { ...ref, kind, message, pushesFirst }),
   readCommitRun: (runId: string) => requestJson<CommitRunView>("GET", `/api/commit/runs/${encodeURIComponent(runId)}`),

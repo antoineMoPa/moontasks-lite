@@ -3,7 +3,11 @@ import { test } from "node:test";
 import type { CommitState } from "../board_types.js";
 import { addCommitField, joinReviewMessagesSubjectsFirst } from "./commit_reviews.js";
 import { describeCommitCommand } from "./commit_runs.js";
-import { parsePorcelainStatus } from "./commit_state.js";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseFileStages, parsePorcelainStatus, readFileStages, setFileStaging } from "./commit_state.js";
 
 const STATE: CommitState = {
   branchName: "feature", onDefaultBranch: false, upstreamRef: null, pushRef: null, ahead: 0, behind: 0,
@@ -44,4 +48,22 @@ test("concat puts every subject first, then every paragraph", () => {
 test("a committed review gets its commit in the front matter", () => {
   assert.equal(addCommitField("---\ntask: t\n---\nfeat: x\n", "abc"), "---\ntask: t\ncommit: abc\n---\nfeat: x\n");
   assert.equal(addCommitField("---\ntask: t\ncommit: old\n---\nx", "new"), "---\ntask: t\ncommit: new\n---\nx");
+});
+
+test("each changed file stands staged, unstaged or partial", () => {
+  const output = ["M  a.ts", "MM b.ts", " M c.ts", "?? d.ts", "D  e.ts", "AM f.ts", ""].join("\0");
+  assert.deepEqual(Object.fromEntries(parseFileStages(output)),
+    { "a.ts": "staged", "b.ts": "partial", "c.ts": "unstaged", "d.ts": "unstaged", "e.ts": "staged", "f.ts": "partial" });
+});
+
+test("a file stages and unstages alone, its neighbours untouched", () => {
+  const repo = mkdtempSync(join(tmpdir(), "moontasks-stage-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+  git("init", "-q");
+  writeFileSync(join(repo, "a[1].ts"), "a\n");
+  writeFileSync(join(repo, "b.ts"), "b\n");
+  setFileStaging(repo, ["a[1].ts"], true);
+  assert.deepEqual(Object.fromEntries(readFileStages(repo)), { "a[1].ts": "staged", "b.ts": "unstaged" });
+  setFileStaging(repo, ["a[1].ts"], false);
+  assert.deepEqual(Object.fromEntries(readFileStages(repo)), { "a[1].ts": "unstaged", "b.ts": "unstaged" });
 });

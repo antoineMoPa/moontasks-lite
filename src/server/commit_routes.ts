@@ -5,7 +5,7 @@ import type { PtyRegistry } from "../agents/pty_sessions.js";
 import type { CommitPanelData, CommitRunKind } from "../board_types.js";
 import { collectPendingReviews, chooseRequestedMessage, describeReviewMessage } from "../commit/commit_reviews.js";
 import { CommitRuns } from "../commit/commit_runs.js";
-import { readCommitState, stageEveryChange } from "../commit/commit_state.js";
+import { readCommitState, setFileStaging, stageEveryChange } from "../commit/commit_state.js";
 import { findReviewRepoPath } from "../review/review_diff.js";
 import { UserError } from "../store/board_file.js";
 import { findReviewOfBody, type ApiHandler, type JsonBody } from "./review_routes.js";
@@ -22,6 +22,13 @@ export function buildCommitRoutes(boardRepo: string, ptys: PtyRegistry): Array<[
     ["GET", /^\/api\/commit$/, (_, __, url) => readCommitPanelData(boardRepo, commitRuns, readRefOfQuery(url))],
     ["POST", /^\/api\/commit\/stage-all$/, (_, body) => {
       stageEveryChange(findCommitRepoPath(boardRepo, body));
+      return { ok: true };
+    }],
+    ["POST", /^\/api\/commit\/stage-file$/, (_, body) => {
+      const paths = Array.isArray(body.paths) ? body.paths.filter((path): path is string => typeof path === "string" && path.length > 0) : [];
+      if (!paths.length) throw new UserError("paths must name the files to stage");
+      if (typeof body.stage !== "boolean") throw new UserError("stage must be true or false");
+      setFileStaging(findCommitRepoPath(boardRepo, body), paths, body.stage);
       return { ok: true };
     }],
     ["POST", /^\/api\/commit\/runs$/, (_, body) => {

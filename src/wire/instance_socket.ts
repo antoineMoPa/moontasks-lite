@@ -196,6 +196,16 @@ export function findLiteServersOfRepo(repoPath: string): number[] {
   return found;
 }
 
+/** The repo the lite server `pid` serves, by its record, or null when it left none. */
+export function readLiteServerRepo(pid: number): string | null {
+  try {
+    const record = JSON.parse(readFileSync(join(findInstancesDir(), `${pid}${LITE_RECORD_SUFFIX}`), "utf8")) as { repo_path?: string };
+    return typeof record.repo_path === "string" ? record.repo_path : null;
+  } catch {
+    return null;
+  }
+}
+
 /** moon's windows open on this repo, newest focus first: `<pid>.json` records. */
 export function findMoonWindowsOfRepo(repoPath: string): number[] {
   const dir = findInstancesDir();

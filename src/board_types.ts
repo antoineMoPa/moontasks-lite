@@ -241,9 +241,14 @@ export interface DiffHunk {
   lines: DiffLine[];
 }
 
+/** Where a changed file stands against the index: all of it staged, none, or some. */
+export type FileStage = "staged" | "unstaged" | "partial";
+
 export interface DiffFile {
   path: string;
   status: "added" | "deleted" | "modified" | "renamed";
+  /** Local changes only: a commit's files have no index to stand against. */
+  stage?: FileStage;
   additions: number;
   deletions: number;
   binary: boolean;

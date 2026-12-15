@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // `moontasks-lite`: serve the board of the repo you are in and open it in its window (or the browser).
-// `moontasks-lite tasks new "<title>"`, `tasks list` and `wire post "<line>"` work from a shell.
+// `moontasks-lite tasks new "<title>"`, `tasks list`, `wire post "<line>"` and `agent …` work from a shell.
 
-import { appendFileSync, existsSync, watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,11 @@ import { watchBoardFolder } from "../watcher/board_watcher.js";
 import { createAccessToken } from "./access_token.js";
 import { closeAllBoardWindows, openBoardWindow } from "./desktop_shell.js";
 import { handleHttpRequest } from "./http_routes.js";
+import { answerInstanceAsk } from "../wire/instance_asks.js";
+import { listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
+import { ensureWireFile } from "../wire/wire_broadcasts.js";
+import { runWireOrAgentCommand } from "../wire/wire_cli_entry.js";
+import { runMcpCommand } from "../mcp/mcp_server.js";
 import { attachSocketRoutes } from "./socket_routes.js";
 
 const DEFAULT_PORT = 4790;
@@ -26,7 +31,9 @@ const USAGE = `moontasks-lite - the moontasks board in its own window, or your b
   moontasks-lite [--repo <path>] [--port <n>] [--no-open] [--browser]
   moontasks-lite tasks new [--column <id>] "<title>"
   moontasks-lite tasks list
-  moontasks-lite wire post "<one line>"     (from a task's shell)
+  moontasks-lite wire post [@<handle>] "<one line>"     (from a task's shell)
+  moontasks-lite agent list|start|view|tell ...         (moontasks-lite agent --help)
+  moontasks-lite mcp [--repo <path>]                     (the board as an MCP server on stdio)
 `;
 
 interface CliOptions {
@@ -40,6 +47,16 @@ interface CliOptions {
 
 async function runCli(argv: string[]): Promise<void> {
   const options = parseCliOptions(argv);
+  const asksForHelp = argv.includes("--help") || argv.includes("-h");
+  // moon's `wire` and `agent`, with their own --help.
+  if (options.words[0] === "wire" || options.words[0] === "agent") {
+    return runWireOrAgentCommand(options.words, asksForHelp, () => findRepoPath(options.repo));
+  }
+  // moon's `mcp`: the board over MCP on stdin and stdout.
+  if (options.words[0] === "mcp") {
+    if (options.words.filter((word) => word !== "--help" && word !== "-h").length > 1) throw new Error("`moontasks-lite mcp` takes `--repo <path>` and nothing else");
+    return runMcpCommand(asksForHelp ? "" : findRepoPath(options.repo), asksForHelp);
+  }
   if (options.words[0] === "help" || argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(USAGE);
     return;
@@ -48,7 +65,6 @@ async function runCli(argv: string[]): Promise<void> {
   const [command, subcommand, ...rest] = options.words;
   if (command === "tasks" && subcommand === "new") return printNewTaskFolder(repoPath, rest.join(" "), options.column);
   if (command === "tasks" && subcommand === "list") return printBoardTasks(repoPath);
-  if (command === "wire" && subcommand === "post") return postWireLine(repoPath, rest.join(" "));
   if (command) throw new Error(`unknown command: ${options.words.join(" ")}\n\n${USAGE}`);
   await serveBoard(repoPath, options);
 }
@@ -82,6 +98,10 @@ function findRepoPath(given: string | null): string {
 
 async function serveBoard(repoPath: string, options: CliOptions): Promise<void> {
   ensureTasksRoot(repoPath);
+  // The wire: agents read messageboard.txt before they post, and its shells find this server
+  // by MOON_INSTANCE, as moon's shells find their moon.
+  ensureWireFile(repoPath);
+  process.env[WINDOW_ENV] = String(process.pid);
   // `npm run dev` keeps one token across server restarts, so the open page stays signed in.
   const token = process.env.MOONTASKS_LITE_DEV_TOKEN || createAccessToken();
   const browserDir = join(dirname(fileURLToPath(import.meta.url)), "..", "browser");
@@ -91,7 +111,13 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
   // moon's hooks: column hooks and schedules, fired from here while this board is open.
   const hooks = new HookRunner(repoPath, runs, ptys, { checksNetwork: process.env.MOONTASKS_LITE_SKIP_NETWORK_CHECK !== "1" });
   hooks.startLooking();
-  const context = { repoPath, runs, hooks, token, port: 0, browserDir };
+  const context = { repoPath, runs, ptys, hooks, token, port: 0, browserDir };
+  const instanceSocket = listenOnOwnSocket(repoPath, (ask) => answerInstanceAsk({
+    repoPath,
+    runs,
+    ptys,
+    onWiredLine: (logged) => process.stdout.write(`moontasks-lite: wire ${logged}\n`),
+  }, ask));
   const server = createServer((request, response) => handleHttpRequest(context, request, response));
   const port = await listenOnFreePort(server, options.port ?? DEFAULT_PORT, options.port === null);
   context.port = port;
@@ -113,6 +139,7 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
 
   const shutDown = () => {
     closeAllBoardWindows();
+    instanceSocket.close();
     watcher.stop();
     hooks.stopLooking();
     ptys.stopAllSessions();
@@ -162,19 +189,6 @@ function printBoardTasks(repoPath: string): void {
       process.stdout.write(`  ${task.id}  ${task.metadata.title}\n`);
     }
   }
-}
-
-/** Append to messageboard.txt as moon does: `YYYY-MM-DD HH:MM @handle: line`. */
-function postWireLine(repoPath: string, line: string): void {
-  const task = process.env.MOONTASKS_TASK;
-  if (!task) throw new Error("wire post runs from a task's shell (MOONTASKS_TASK is not set)");
-  if (!line.trim()) throw new Error("nothing to post");
-  const handle = task.replace(/-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "");
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  appendFileSync(join(ensureTasksRoot(repoPath), "messageboard.txt"), `${stamp} @${handle}: ${line.trim()}\n`);
-  process.stdout.write(`posted as @${handle}\n`);
 }
 
 runCli(process.argv.slice(2)).catch((error: unknown) => {

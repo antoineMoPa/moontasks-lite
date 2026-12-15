@@ -7,6 +7,7 @@ import { openRepoReviewPane, openReviewPane, openSubmoduleReview, openSubmodules
 import { openFileInTab } from "./files/file_opening.js";
 import { showError } from "./dom_helpers.js";
 import { recordInPaletteHistory } from "./palette_history.js";
+import { openWireTab } from "./wire/wire_tab.js";
 
 export interface PaletteContext {
   readBoard(): BoardView | null;
@@ -116,6 +117,7 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
   rows.push(command("OpenPane(Review)", "review", `Open the ${repoName} review`, () => openRepoReviewPane(".", "review")));
   rows.push(command("FocusFilter", "filter", "Filter the board's cards", context.focusFilter));
   rows.push(command("AddColumn", "add column", "Add a column at the right end of the board", context.showNewColumnInput));
+  rows.push(command("OpenWire", "wire", "Open what the board's agents have posted to each other", openWireTab));
   rows.push(command("OpenPane(Submodules)", "submodules", "Open the submodules of this repo, and the reviews of the changed ones", openSubmodulesPane));
   // Changed submodules are further reviews the user can open beside this one.
   for (const submodule of readKnownSubmodules().filter((candidate) => candidate.path !== "." && candidate.changedFiles > 0)) {

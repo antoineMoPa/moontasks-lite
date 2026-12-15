@@ -9,7 +9,7 @@
   "enableServer": true,
   "enableNativeAPI": true,
   "tokenSecurity": "one-time",
-  "nativeAllowList": ["window.setMainMenu"],
+  "nativeAllowList": ["window.setMainMenu", "app.exit"],
   "dataLocation": "system",
   "logging": { "enabled": false, "writeToLogFile": false },
   "modes": {
@@ -23,7 +23,7 @@
       "icon": "/bootstrap/icon.png",
       "enableInspector": false,
       "extendUserAgentWith": "moontasks-lite-desktop",
-      "exitProcessOnClose": true
+      "exitProcessOnClose": false
     }
   },
   "cli": {

@@ -1,0 +1,14 @@
+/* The Wire tab's composer under the text (moon's BroadcastComposer, dark tokens). */
+.wire-body { padding-bottom: 6px; }
+.wire-composer { flex: none; border-top: 1px solid var(--ft-line); padding-top: 6px; margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+.wire-recipients { font-size: 10.5px; color: var(--ft-muted); padding: 2px 0; }
+.wire-composer-row { display: flex; align-items: center; gap: 6px; }
+.wire-draft { flex: 1; min-width: 0; height: 22px; padding: 0 6px; background: #1b2330; border: 1px solid transparent; border-radius: 2px; color: var(--ft-ink); outline: none; font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.wire-draft:focus { border-color: var(--ft-line); }
+.wire-draft::placeholder { color: var(--ft-muted); opacity: .7; }
+.wire-send.quiet-button { color: var(--ft-accent); }
+.wire-send.quiet-button:disabled { color: var(--ft-muted); opacity: .5; cursor: default; }
+.wire-composer-note { font-size: 10.5px; white-space: pre-wrap; padding-top: 2px; }
+.wire-composer-note.muted { color: var(--ft-muted); }
+.wire-composer-note.warn { color: var(--ft-warn); }
+.wire-composer-note.hidden { display: none; }

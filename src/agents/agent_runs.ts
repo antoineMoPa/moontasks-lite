@@ -20,7 +20,13 @@ import {
   updateResourceOfTask,
   removeResourceOfTask,
 } from "../store/task_metadata.js";
-import { ensureAgentDocs, writeTaskBrief } from "./agent_docs.js";
+import { ensureAgentDocs, writeBoardTaskBrief, writeTaskBrief } from "./agent_docs.js";
+import {
+  describeClaudeMcpConfig,
+  describeCodexMcpOverride,
+  describeLiteMcpServer,
+  type LiteMcpServer,
+} from "../mcp/mcp_launch.js";
 import { resolve } from "node:path";
 import { requireReviewableRepo } from "../review/submodules.js";
 import type { PtyLaunch, PtyRegistry } from "./pty_sessions.js";
@@ -44,7 +50,7 @@ export class AgentRuns {
       agent === "shell"
         ? null
         : this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
-    const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief!), ...(prompt ? [prompt] : [])];
+    const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief!, describeLiteMcpServer()), ...(prompt ? [prompt] : [])];
     const session = this.ptys.startSession(this.buildLaunch(taskId, agent, args));
     if (agent !== "shell") {
       this.ptys.redrawBoardWhenQuiet(session);
@@ -84,7 +90,7 @@ export class AgentRuns {
     let args: string[] = [];
     if (start !== "shell") {
       const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
-      args = buildAgentStartArgs(start, sessionId, brief);
+      args = buildAgentStartArgs(start, sessionId, brief, describeLiteMcpServer());
       // moon starts claude so it asks for a person through the terminal: how a hook's run is
       // seen to be done.
       if (start === "claude") args.push("--settings", CLAUDE_NOTIFY_THROUGH_THE_TERMINAL);
@@ -147,7 +153,7 @@ export class AgentRuns {
     const agent = run.agent;
     if (agent !== "claude" && agent !== "codex") throw new UserError("only claude and codex runs resume");
     const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
-    const args = buildAgentResumeArgs(agent, run.agent_session_id ?? null, brief);
+    const args = buildAgentResumeArgs(agent, run.agent_session_id ?? null, brief, describeLiteMcpServer());
     const session = this.ptys.startSession(this.buildLaunch(taskId, agent, args));
     this.ptys.redrawBoardWhenQuiet(session);
     updateResourceOfTask(this.repoPath, taskId, runId, (resource) => {
@@ -241,12 +247,20 @@ export class AgentRuns {
     return "ended";
   }
 
+  /** A card's brief, or moon's board brief for the board's own task (on no column). */
   private prepareAgentBrief(taskId: string, title: string, trackerUrl: string): string {
     ensureAgentDocs(this.repoPath);
+    if (typeof readTaskMetadata(this.repoPath, taskId)?.status !== "string") return writeBoardTaskBrief(this.repoPath, taskId).brief;
     return writeTaskBrief(this.repoPath, taskId, title, trackerUrl).brief;
   }
 
+  /** The launch, marked with its agent: a told wire line is typed into it as into that agent. */
   private buildLaunch(taskId: string, agent: StartableAgent | AgentKind, args: string[]): PtyLaunch {
+    const launch = this.buildShellLaunch(taskId, agent, args);
+    return agent === "shell" ? launch : { ...launch, agent };
+  }
+
+  private buildShellLaunch(taskId: string, agent: StartableAgent | AgentKind, args: string[]): PtyLaunch {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
     Object.assign(env, {
@@ -273,28 +287,43 @@ export class AgentRuns {
 /** moon's CLAUDE_NOTIFY_THROUGH_THE_TERMINAL: OSC 9 notifications, which the server reads. */
 export const CLAUDE_NOTIFY_THROUGH_THE_TERMINAL = '{"preferredNotifChannel":"iterm2_with_bell"}';
 
+/**
+ * moon's AGENT_LAUNCHES: the brief, and the board's MCP server when given. `--mcp-config` takes
+ * every word up to the next flag, so it is never last; codex's `-c` is global, so it leads.
+ */
 export function buildAgentStartArgs(
   agent: "claude" | "codex",
   sessionId: string | null,
   brief: string,
+  mcpServer: LiteMcpServer | null = null,
 ): string[] {
   if (agent === "claude") {
-    return [...(sessionId ? ["--session-id", sessionId] : []), "--append-system-prompt", brief];
+    return [...(sessionId ? ["--session-id", sessionId] : []), ...buildClaudeMcpArgs(mcpServer), "--append-system-prompt", brief];
   }
-  return ["-c", `developer_instructions=${JSON.stringify(brief)}`];
+  return [...buildCodexMcpArgs(mcpServer), "-c", `developer_instructions=${JSON.stringify(brief)}`];
+}
+
+function buildClaudeMcpArgs(mcpServer: LiteMcpServer | null): string[] {
+  return mcpServer ? ["--mcp-config", describeClaudeMcpConfig(mcpServer)] : [];
+}
+
+function buildCodexMcpArgs(mcpServer: LiteMcpServer | null): string[] {
+  return mcpServer ? ["-c", describeCodexMcpOverride(mcpServer)] : [];
 }
 
 export function buildAgentResumeArgs(
   agent: "claude" | "codex",
   sessionId: string | null,
   brief: string,
+  mcpServer: LiteMcpServer | null = null,
 ): string[] {
   if (agent === "claude") {
+    const mcp = buildClaudeMcpArgs(mcpServer);
     return sessionId
-      ? ["--resume", sessionId, "--append-system-prompt", brief]
-      : ["--continue", "--append-system-prompt", brief];
+      ? ["--resume", sessionId, ...mcp, "--append-system-prompt", brief]
+      : ["--continue", ...mcp, "--append-system-prompt", brief];
   }
-  return ["-c", `developer_instructions=${JSON.stringify(brief)}`, "resume", ...(sessionId ? [sessionId] : [])];
+  return [...buildCodexMcpArgs(mcpServer), "-c", `developer_instructions=${JSON.stringify(brief)}`, "resume", ...(sessionId ? [sessionId] : [])];
 }
 
 function isProcessAlive(pid: number): boolean {

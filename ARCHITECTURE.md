@@ -14,6 +14,11 @@
 - **Agents** (`src/agents/`): PTYs, agent commands, briefs and `llms/` docs, run records.
 - **Hooks** (`src/hooks/`): moon's column hooks and schedules: `.moontasks/hooks/` files, the
   2 s runner, claims, `hooks.log`. Browser side in `src/browser/hooks/`.
+- **MCP** (`src/mcp/`): `moontasks-lite mcp`, moon's MCP server on stdio: the same 10 tools and
+  skill. Claude and codex runs get it through `--mcp-config` / `-c mcp_servers.moon=...`. Agent
+  tools reach agents through the wire's `agent` functions (instance sockets).
+- **Wire** (`src/wire/`): moon's wire. `messageboard.txt` posts, handles, `wire` and `agent`
+  commands, the instance socket, told lines. Browser side in `src/browser/wire/`.
 - **Browser** (`src/browser/`): board, task pane and terminal tabs (`@wterm/dom` + `@wterm/ghostty`).
 - `src/board_types.ts`: the types the server and browser share.
 
@@ -44,6 +49,18 @@ Terminal wire:
   the browser.
 - The browser loads the ghostty WASM from `/ghostty-vt.wasm` when it opens a terminal.
 
+Wire (moon's, same files and socket):
+
+- A broadcast goes to `.moontasks/messageboard.txt`, which keeps the last 30 lines. Lite takes
+  moon's `flock` through `lockf -k` (macOS) or `flock` (Linux) and writes in a child process.
+- A direct message (`wire post @handle`), `agent tell`, `view` and `start` go to the process in the
+  run's `terminal_owner`, over `~/.moontasks/instances/<pid>.sock`. Each side sends one JSON line,
+  in moon's `Ask`/`Answer` shape.
+- The server listens there as a `moon serve` does, and its shells get `MOON_INSTANCE=<pid>`, so moon
+  and lite agents reach each other in both directions. A `<pid>.lite` record lets a lite CLI find it.
+- A told line waits while the agent starts up, while it asks a person, and for 5 s after someone
+  types. It then types, waits until the line shows, and presses Enter.
+
 ## Integration constraints
 
 - The server listens on 127.0.0.1 only. The token from the URL becomes an HttpOnly SameSite=Strict
@@ -57,7 +74,7 @@ Terminal wire:
 - Hooks fire in one process: the one named in `hooks/.watcher` (last focused page, moon or lite)
   while it lives, else whichever claims the arrival or slot first under `hooks/.fired/`.
 - Lite starts hooks with claude, codex or shell only; a harness or another agent fails in the log.
-- Lite has no harnesses, MCP server, sub-tasks, DONE day lines or git-driven
+- Lite has no harnesses, sub-tasks, DONE day lines or git-driven
   review status: those stay in moon.
 
 ## Desktop window (Neutralino)

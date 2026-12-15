@@ -4,6 +4,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import open from "open";
+import { readNeutralinoAuth, watchWindowClose } from "./desktop_close.js";
 import { openBoardWindow } from "./desktop_shell.js";
 
 export interface DesktopContext {
@@ -46,6 +47,7 @@ export function answerDesktopRequest(context: DesktopContext, request: IncomingM
   if (request.method !== "POST" || !url.pathname.startsWith("/api/desktop/")) return false;
   void readRequestText(request).then(async (text) => {
     const body = parseJsonObject(text);
+    if (url.pathname === "/api/desktop/attach") return attachWindowCloser(request, response, body);
     const target = url.pathname === "/api/desktop/new-window"
       ? { kind: "window" as const, next: "/" }
       : url.pathname === "/api/desktop/open" && typeof body.url === "string" ? chooseDesktopTarget(body.url, context.port) : null;
@@ -55,6 +57,20 @@ export function answerDesktopRequest(context: DesktopContext, request: IncomingM
     sendJson(response, 200, { opened: target.kind });
   });
   return true;
+}
+
+/** The bootstrap page (its own 127.0.0.1 origin) hands over the window's port and token. */
+async function attachWindowCloser(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>): Promise<void> {
+  const origin = request.headers.origin ?? "";
+  if (/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) response.setHeader("access-control-allow-origin", origin);
+  const auth = readNeutralinoAuth(body);
+  if (!auth) return sendJson(response, 400, { error: "not a window's port and token" });
+  try {
+    await watchWindowClose(auth);
+    sendJson(response, 200, { attached: true });
+  } catch (error) {
+    sendJson(response, 502, { error: error instanceof Error ? error.message : "could not attach" });
+  }
 }
 
 function readRequestText(request: IncomingMessage): Promise<string> {

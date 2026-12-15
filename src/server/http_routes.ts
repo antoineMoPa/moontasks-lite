@@ -5,6 +5,8 @@ import { answerDesktopRequest, readSafeNextPath } from "./desktop_routes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
 import type { AgentRuns } from "../agents/agent_runs.js";
+import type { PtyRegistry } from "../agents/pty_sessions.js";
+import { buildWireRoutes } from "../wire/wire_routes.js";
 import type { HookRunner } from "../hooks/hook_runner.js";
 import { buildHookRoutes } from "../hooks/hook_routes.js";
 import type { ColumnEnd, StartableAgent } from "../board_types.js";
@@ -71,6 +73,7 @@ const FILE_CONTENT_TYPES: Record<string, string> = {
 export interface HttpContext {
   repoPath: string;
   runs: AgentRuns;
+  ptys: PtyRegistry;
   hooks: HookRunner;
   token: string;
   port: number;
@@ -136,7 +139,8 @@ async function answerApiRequest(
     if (!match) continue;
     try {
       const body = method === "GET" ? {} : await readJsonBody(request);
-      const result = handler(match.slice(1).map(decodeURIComponent), body, url);
+      // A handler may answer later: the wire's broadcast waits on other processes' sockets.
+      const result = await handler(match.slice(1).map(decodeURIComponent), body, url);
       return sendJson(response, 200, result ?? { ok: true });
     } catch (error) {
       if (error instanceof UserError) return sendJson(response, 400, { error: error.message });
@@ -147,7 +151,7 @@ async function answerApiRequest(
   sendJson(response, 404, { error: "no such route" });
 }
 
-function buildApiRoutes({ repoPath, runs, hooks }: HttpContext): Array<[string, RegExp, ApiHandler]> {
+function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[string, RegExp, ApiHandler]> {
   return [
     ["GET", /^\/api\/board$/, () => readBoardSnapshot(repoPath, runs)],
     ["POST", /^\/api\/tasks$/, (_, body) => ({
@@ -190,6 +194,7 @@ function buildApiRoutes({ repoPath, runs, hooks }: HttpContext): Array<[string, 
     ...buildReviewRoutes(repoPath, runs),
     ...buildPaletteRoutes(repoPath),
     ...buildHookRoutes(repoPath, hooks),
+    ...buildWireRoutes(repoPath, ptys),
     ["GET", /^\/api\/repo\/files$/, (_, __, url) => ({ files: findRepoFiles(repoPath, url.searchParams.get("q") ?? "", 50, url.searchParams.has("ignored")) })],
     ["GET", /^\/api\/repo\/contents$/, (_, __, url) => ({ matches: searchRepoContents(repoPath, url.searchParams.get("q") ?? "", url.searchParams.has("ignored")) })],
     ["DELETE", /^\/api\/columns\/([^/]+)$/, ([id]) => {

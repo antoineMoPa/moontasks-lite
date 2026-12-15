@@ -22,6 +22,8 @@ export interface PtyLaunch {
   args: string[];
   cwd: string;
   env: Record<string, string>;
+  /** The agent it runs (claude, codex...), for how a told wire line is typed into it. */
+  agent?: string;
   cols?: number;
   rows?: number;
 }
@@ -53,6 +55,8 @@ export class PtySession {
   /** A person's keys reached it: a hook's run is theirs now and is never closed for them. */
   wasTypedIntoByPerson = false;
   private notificationTail = "";
+  /** When a person last typed into it: a told wire line waits 5 s after (moon's told.rs). */
+  lastTypedIntoAtMs: number | null = null;
 
   /**
    * The process starts at the first terminal's size, from its first resize message: an agent
@@ -90,9 +94,26 @@ export class PtySession {
     if (!data.startsWith("\x1b")) {
       this.typedInto = true;
       this.wasTypedIntoByPerson = true;
+      this.lastTypedIntoAtMs = Date.now();
       this.lastNotification = null;
     }
     this.process?.write(data);
+  }
+
+  /** Text typed on somebody else's behalf (a told wire line): not a person's typing. */
+  writeToldText(data: string): boolean {
+    if (!this.isRunning || !this.process) return false;
+    this.process.write(data);
+    return true;
+  }
+
+  /** When the process started, or null before its first size arrived. */
+  get startedAtMs(): number | null {
+    return this.spawnedAtMs;
+  }
+
+  get agentKind(): string | null {
+    return this.launch.agent ?? null;
   }
 
   /**

@@ -3,7 +3,7 @@
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureTasksRoot } from "../store/board_file.js";
+import { ensureTasksRoot, findTasksRoot } from "../store/board_file.js";
 import { findTaskDir } from "../store/task_metadata.js";
 
 export const AGENT_DOCS_DIR_NAME = "llms";
@@ -44,6 +44,34 @@ New card on this board: \`${describeLiteCommand()} tasks new "<title>"\`, which 
   return { brief, path };
 }
 
+/**
+ * moon's board_task_brief_for: what an agent started from the board itself (the board's own
+ * task, on no column) is told. It has no card, so it is told where the board is and how it is
+ * laid out on disk.
+ */
+export function writeBoardTaskBrief(repoPath: string, taskId: string): { brief: string; path: string } {
+  const boardDir = findTasksRoot(repoPath);
+  const homeDir = findTaskDir(repoPath, taskId);
+  const docsDir = join(boardDir, AGENT_DOCS_DIR_NAME);
+  const brief = `You were started from moon's moontasks board itself, not from one of its cards: for work on the board, or for work no card is about.
+
+Board folder: ${boardDir}
+board.json lists the columns, left to right. A card is a folder beside it: its metadata.json holds the title, the column it is in (\`status\`, a column's \`id\`) and its place there (\`position\`, lowest at the top), and its notes.md is the card's description. The board reads those files again every second or two.
+
+New card on this board: \`${describeLiteCommand()} tasks new "<title>"\`, which prints its folder.
+
+Your own folder, for whatever you want kept: ${homeDir}
+
+If you change files in any repo, your last step is a review request: a file in .moontasks/reviews/requested/, as ${docsDir}/request_review.md says. Work without one is invisible to the person.
+
+moon's docs for agents are in ${docsDir}/, where "the task folder" is your own folder:
+- request_review.md: how to request a review (and a deploy)
+- coordination.md: check it first if you will change code`;
+  const path = join(homeDir, BRIEF_FILE_NAME);
+  writeFileSync(path, brief);
+  return { brief, path };
+}
+
 /** Write each llms/*.md that is missing. A copy moon wrote stays: moon's is the reference. */
 export function ensureAgentDocs(repoPath: string): void {
   const docsDir = join(ensureTasksRoot(repoPath), AGENT_DOCS_DIR_NAME);
@@ -52,7 +80,7 @@ export function ensureAgentDocs(repoPath: string): void {
     "request_review.md": REQUEST_REVIEW_DOC,
     "attach_files.md": ATTACH_FILES_DOC,
     "tracker_link.md": TRACKER_LINK_DOC,
-    "coordination.md": `If you will change code, read .moontasks/messageboard.txt first, then post the areas you will touch: \`${describeLiteCommand()} wire post "<one line>"\`. Work that changes no repo file needs none. Don't overshare info if no other work clashes with yours.\n`,
+    "coordination.md": `If you will change code, read .moontasks/messageboard.txt first, then post the areas you will touch: \`${describeLiteCommand()} wire post "<one line>"\`. Start it with @handle to message one agent instead. Work that changes no repo file needs neither. Don't overshare info if no other work clashes with yours.\n`,
   };
   for (const [name, text] of Object.entries(docs)) {
     const path = join(docsDir, name);
@@ -108,6 +136,11 @@ report.pdf
 A relative path is from the task folder, so a file left in the folder is just its name.
 Anything else is an absolute path. Add a line, and leave the other lines alone: the file is
 also written by hand.
+
+The task's pane lists the files under \`Files\`. A click opens a text file of the repo - notes,
+a log, JSON, source - in a tab of the window, and any other document in a browser tab. The
+mark at the end of a file's row takes its line out of \`file_attachments.txt\`, and leaves the
+document where it is.
 `;
 
 const TRACKER_LINK_DOC = `# Linking a task to its tracker issue

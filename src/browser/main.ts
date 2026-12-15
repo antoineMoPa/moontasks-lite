@@ -16,6 +16,7 @@ import "./frames/frames.css";
 import { installFileTabs } from "./files/file_tabs.js";
 import { installWebPanes } from "./web_pane.js";
 import { installReviewPanes } from "./review_pane.js";
+import { installWireTab } from "./wire/wire_tab.js";
 import { installDesktopWindow } from "./desktop_window.js";
 
 type Tab =
@@ -312,6 +313,7 @@ installCommandPalette({
 installFileTabs({ layout, frames, openSidePane });
 installWebPanes({ layout, frames, openSidePane });
 installReviewPanes({ layout, frames, openSidePane });
+installWireTab({ layout, frames, openSidePane });
 installDesktopWindow();
 void refreshBoard();
 listenForBoardEvents();

@@ -75,8 +75,8 @@ function renderColumn(board: BoardView, column: BoardColumn, index: number, stat
   const addAtBottom = createElement("button", { class: "add-card", title: "new task at the bottom" }, "+");
   addAtBottom.addEventListener("click", () => showNewCardInput(list, column.id, "bottom", actions));
   list.append(addAtBottom);
-  attachCardDropTarget(list, column.id, allCards, state, actions);
   const section = createElement("section", { class: "column" }, heading, list);
+  attachCardDropTarget(section, list, column.id, allCards, state, actions);
   section.dataset.columnId = column.id;
   attachColumnDrag(heading, section, {
     onDragStarted: () => (state.draggingColumnId = column.id),
@@ -103,8 +103,9 @@ function renderBoardStripAbove(container: HTMLElement, board: BoardView, actions
   else container.before(strip);
 }
 
-/** Cards dropped on a list land before the card under the pointer, counted in the full column. */
+/** Cards dropped anywhere on a column land before the card under the pointer, counted in the full column. */
 function attachCardDropTarget(
+  column: HTMLElement,
   list: HTMLElement,
   columnId: string,
   allCards: TaskCardView[],
@@ -118,14 +119,14 @@ function attachCardDropTarget(
       return clientY < rect.top + rect.height / 2;
     }) ?? null;
   };
-  list.addEventListener("dragover", (event) => {
+  column.addEventListener("dragover", (event) => {
     if (!state.draggingTaskId) return;
     event.preventDefault();
     const marker = document.querySelector(".drop-marker") ?? createElement("div", { class: "drop-marker" });
     const after = findCardAfterPointer(event.clientY);
     list.insertBefore(marker, after ?? list.querySelector(".add-card"));
   });
-  list.addEventListener("drop", (event) => {
+  column.addEventListener("drop", (event) => {
     event.preventDefault();
     const taskId = state.draggingTaskId;
     state.draggingTaskId = null;

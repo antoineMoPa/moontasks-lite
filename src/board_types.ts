@@ -359,3 +359,49 @@ export function addRecordToHistory(history: HistoryEntry[], record: HistoryRecor
   kept.push(record.entry);
   return kept.slice(Math.max(0, kept.length - HISTORY_KEPT));
 }
+
+// ---- Commit: moon's commit pane, committing and pushing what a review shows ----
+
+/** What the commit panel needs to know about a repo (moon's committing.rs CommitState). */
+export interface CommitState {
+  /** null on a detached HEAD, which neither push nor pull request works from. */
+  branchName: string | null;
+  /** A pull request is never opened from the default branch: it has nothing to compare against. */
+  onDefaultBranch: boolean;
+  upstreamRef: string | null;
+  /** Where a plain `git push` would go; null with no upstream, or one named unlike the branch. */
+  pushRef: string | null;
+  ahead: number;
+  behind: number;
+  stagedFiles: Array<{ path: string; kind: "added" | "deleted" | "modified" }>;
+  /** Files with changes not staged, untracked ones included: what "stage all" takes in. */
+  unstagedCount: number;
+  ghInstalled: boolean;
+}
+
+export type CommitRunKind = "commit" | "push" | "pr";
+
+/** One commit, push or pull request, run in a shell of its own so gpg's pinentry can ask there. */
+export interface CommitRunView {
+  id: string;
+  kind: CommitRunKind;
+  terminalId: string;
+  command: string;
+  /** Whether the run makes a commit on the way, which empties the message once it worked. */
+  commits: boolean;
+  /** null while it goes; -1 when its shell went away before it said how it went. */
+  exitCode: number | null;
+  /** The review's `status/file` after the run moved it (committed/, pushed/), when it did. */
+  reviewKey: string | null;
+}
+
+export interface CommitPanelData {
+  repoPath: string;
+  state: CommitState;
+  /** The message the review request wrote: what moon puts in the box. */
+  requestedMessage: string | null;
+  /** Every review waiting on this repo's tree, oldest first: what "concat reviews" joins. */
+  pendingReviews: Array<{ key: string; subject: string; paragraph: string }>;
+  /** The repo's last run, kept so a reloaded page finds its terminal again. */
+  run: CommitRunView | null;
+}

@@ -34,6 +34,7 @@ import { readTaskMetadata } from "../store/task_metadata.js";
 import { isRequestAuthorized } from "./access_token.js";
 import { answerFileRequest } from "./file_routes.js";
 import { buildReviewRoutes, type ApiHandler, type JsonBody } from "./review_routes.js";
+import { buildCommitRoutes } from "./commit_routes.js";
 import { buildPaletteRoutes } from "./palette_routes.js";
 import { findRepoFiles, resolveRepoFilePath, searchRepoContents } from "../repo/repo_search.js";
 import { DONE_COLUMN_ID, readBoardSnapshot } from "./board_snapshot.js";
@@ -192,6 +193,7 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[st
       if ("label" in body) renameColumnOnBoard(repoPath, id!, readString(body, "label"));
     }],
     ...buildReviewRoutes(repoPath, runs),
+    ...buildCommitRoutes(repoPath, ptys),
     ...buildPaletteRoutes(repoPath),
     ...buildHookRoutes(repoPath, hooks),
     ...buildWireRoutes(repoPath, ptys),

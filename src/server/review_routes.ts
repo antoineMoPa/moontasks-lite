@@ -92,7 +92,7 @@ function findCommentHome(repoPath: string, taskId: string | null, repo: string |
 }
 
 /** A body's comment home and the review it shows: a task's stored review, or a repo's local changes. */
-function findReviewOfBody(repoPath: string, body: JsonBody): { home: CommentHome; review: ReviewSource | null } {
+export function findReviewOfBody(repoPath: string, body: JsonBody): { home: CommentHome; review: ReviewSource | null } {
   const taskId = typeof body.task === "string" && body.task ? body.task : null;
   const home = findCommentHome(repoPath, taskId, typeof body.repo === "string" ? body.repo : null);
   if ("repo" in home) return { home, review: { repo: home.repo } };

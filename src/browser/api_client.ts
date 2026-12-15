@@ -1,6 +1,6 @@
 // Typed calls to the server's /api/. The token travels as a same-site cookie.
 
-import type { BoardColumn, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun } from "../board_types.js";
+import type { BoardColumn, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun } from "../board_types.js";
 
 async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -73,6 +73,11 @@ export const api = {
   readHookRunTrace: (taskId: string, runId: string) =>
     requestJson<{ filePath: string }>("GET", `/api/hooks/runs/${encodeURIComponent(taskId)}/${encodeURIComponent(runId)}/trace`),
   noteWindowFocus: (focused: boolean) => requestJson("POST", "/api/hooks/focus", { focused }),
+  readCommitPanel: (ref: ReviewRef) => requestJson<CommitPanelData>("GET", `/api/commit?${describeReviewQuery(ref)}`),
+  stageEveryChange: (ref: ReviewRef) => requestJson("POST", "/api/commit/stage-all", ref),
+  startCommitRun: (ref: ReviewRef, kind: CommitRunKind, message: string | null, pushesFirst: boolean) =>
+    requestJson<CommitRunView>("POST", "/api/commit/runs", { ...ref, kind, message, pushesFirst }),
+  readCommitRun: (runId: string) => requestJson<CommitRunView>("GET", `/api/commit/runs/${encodeURIComponent(runId)}`),
   dismissReview: (status: string, fileName: string) =>
     requestJson("DELETE", `/api/reviews/${encodeURIComponent(status)}/${encodeURIComponent(fileName)}`),
 };

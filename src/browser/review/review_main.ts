@@ -8,6 +8,7 @@ import { api, type ReviewRef, requestShellAtRepo } from "../api_client.js";
 import { OPEN_FILE_EVENT, type OpenFileRequest } from "../files/file_opening.js";
 import { createElement, showError } from "../dom_helpers.js";
 import { drawReviewMinimap } from "./review_minimap.js";
+import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
 import { describeTarget, renderDiffView, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
 
@@ -24,6 +25,7 @@ const minimapLayer = document.getElementById("minimap-layer")!;
 const minimapSlider = document.getElementById("minimap-slider")!;
 
 let state: DiffViewState | null = null;
+let commitPanel: CommitPanel | null = null;
 
 const actions: DiffViewActions = {
   selectLines(selection: LineSelection | null, openComposer: boolean) {
@@ -158,6 +160,14 @@ function renderHeader(current: DiffViewState): void {
       api.sendComments(reviewRef, held.map((comment) => comment.id), current.target).then(reloadReview, showError));
     right.append(batch);
   }
+  // moon: the brackets tell it from the panel's own button - this one opens the panel. A
+  // review of a commit already made has nothing to commit, but its branch still pushes.
+  const [label, hint] = data.diff.commit
+    ? ["[push]", "open the commit panel: push this branch, or open its pull request"]
+    : ["[commit]", "commit what is staged, and push it"];
+  const commitButton = createElement("button", { class: `btn-quiet${commitPanel ? " is-active" : ""}`, title: hint }, label);
+  commitButton.addEventListener("click", toggleCommitPanel);
+  right.append(commitButton);
   const repo = createElement("span", { class: "header__repo", title: `${data.diff.repoPath}\nclick to open a shell at the repo root` }, repoName);
   repo.addEventListener("click", startShellFromRepoName);
   header.replaceChildren(
@@ -223,6 +233,30 @@ function renderFileRow(file: DiffFile, index: number, data: ReviewPageData): HTM
     else document.getElementById(`file-${index}`)?.scrollIntoView({ block: "start" });
   });
   return row;
+}
+
+/** moon's commit pane, down the right so the review it commits stays on screen. */
+function toggleCommitPanel(): void {
+  if (commitPanel) {
+    commitPanel.disposeCommitPanel();
+    commitPanel.element.remove();
+    commitPanel = null;
+  } else {
+    commitPanel = createCommitPanel(reviewRef, {
+      followMovedReview(reviewKey) {
+        if (!reviewRef.task) return;
+        reviewRef.review = reviewKey;
+        const url = new URL(location.href);
+        url.searchParams.set("review", reviewKey);
+        history.replaceState(null, "", url);
+      },
+      reloadReview: () => void reloadReview(),
+      close: toggleCommitPanel,
+    });
+    document.querySelector(".body")!.append(commitPanel.element);
+  }
+  document.querySelector(".body")!.classList.toggle("body--committing", !!commitPanel);
+  renderReviewPage();
 }
 
 // The repo changes outside this page: look again whenever the page comes back into view.

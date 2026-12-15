@@ -43,8 +43,19 @@ export function renderHistoryBox(box: HTMLElement, shown: ShownEntry[], cursor: 
   );
   box.replaceChildren(createElement("div", { class: "palette-history-ground" }), rows, label);
   rows.scrollTop = rows.scrollHeight;
-  fadeHistoryRows(box, fade);
+  fadeFreshHistoryRows(box, fade);
   rows.addEventListener("scroll", () => fadeHistoryRows(box, fade));
+}
+
+/**
+ * Fade rows just built without their opacity transition: measuring them computes their style
+ * at full opacity, so the transition would flash each one from opaque to faint on every keystroke.
+ */
+function fadeFreshHistoryRows(box: HTMLElement, fade: Fade): void {
+  box.classList.add("fresh");
+  fadeHistoryRows(box, fade);
+  void box.offsetHeight;
+  box.classList.remove("fresh");
 }
 
 /** Each row and the label as opaque as the fade is at its middle; the row the keyboard is on is read, not hinted at. */

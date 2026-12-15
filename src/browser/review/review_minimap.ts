@@ -84,11 +84,14 @@ export function drawReviewMinimap(diff: HTMLElement, map: HTMLElement, layer: HT
     diff.scrollTop = Math.max(y / scale - diff.clientHeight / 2, 0);
   };
   map.onpointerdown = (event) => {
+    // No default: a press would start a text selection that the drag spreads over the page.
+    event.preventDefault();
     map.setPointerCapture(event.pointerId);
     seekToPointer(event);
     map.onpointermove = seekToPointer;
   };
   map.onpointerup = () => (map.onpointermove = null);
+  map.onlostpointercapture = () => (map.onpointermove = null);
   diff.onscroll = syncSlider;
   syncSlider();
 }

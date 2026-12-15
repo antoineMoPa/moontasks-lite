@@ -26,12 +26,23 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
   let disposed = false;
   let stopClearingSelection: () => void = () => {};
   const pendingOutput: string[] = [];
+  // The server starts the process at the first size it hears: a size measured before the
+  // socket opens waits for it, or the agent starts at the server's fallback size.
+  let unsentSize: { cols: number; rows: number } | null = null;
 
   const send = (message: TerminalClientMessage) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
+  const sendTerminalSize = (cols: number, rows: number) => {
+    if (socket?.readyState === WebSocket.OPEN) send({ type: "resize", cols, rows });
+    else unsentSize = { cols, rows };
+  };
 
   socket = openSocket(`/pty/${encodeURIComponent(terminalId)}`);
+  socket.addEventListener("open", () => {
+    if (unsentSize) send({ type: "resize", ...unsentSize });
+    unsentSize = null;
+  });
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data)) as TerminalServerMessage;
     if (message.type === "output") {
@@ -59,7 +70,7 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
         if (!data.startsWith("\x1b")) scrollTerminalToBottom(created.element);
         send({ type: "input", data });
       },
-      onResize: (cols: number, rows: number) => send({ type: "resize", cols, rows }),
+      onResize: (cols: number, rows: number) => sendTerminalSize(cols, rows),
     });
     await created.init();
     if (disposed) return created.destroy();
@@ -71,7 +82,7 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
       stopLinks();
     };
     for (const chunk of pendingOutput.splice(0)) created.write(chunk);
-    send({ type: "resize", cols: created.cols, rows: created.rows });
+    sendTerminalSize(created.cols, created.rows);
     created.focus();
   })().catch((error: unknown) => {
     status.textContent = `The terminal could not start: ${error instanceof Error ? error.message : String(error)}`;

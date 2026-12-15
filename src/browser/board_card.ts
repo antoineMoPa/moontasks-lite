@@ -1,9 +1,10 @@
 // One card on the board: title, notes, runs, files, reviews, tags and its offers, and the menu
 // a right click opens on it.
 
-import type { BoardView, TaskCardView } from "../board_types.js";
+import type { BoardView, ReviewView, RunView, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl, describeTaskFileUrl } from "./api_client.js";
 import { openReviewFromClick } from "./review_pane.js";
+import { describePullRequest } from "./task_pane_rows.js";
 import type { BoardActions, BoardViewState } from "./board_view.js";
 import { openTaskFileFromClick } from "./files/file_opening.js";
 import { openTaskHtmlFromClick } from "./web_pane.js";
@@ -33,20 +34,8 @@ export function renderCard(board: BoardView, task: TaskCardView, state: BoardVie
     ? createElement("div", { class: "card-notes", title: "click to write in the notes" }, task.notesPreview)
     : createElement("button", { class: "card-action card-add-notes" }, "[add notes]");
   notes.addEventListener("click", openPaneAt(".notes"));
-  const runs = task.runs.filter((run) => run.state !== "ended").map((run) => {
-    const row = createElement(
-      "button",
-      { class: `card-run ${run.state}`, title: describeRunHover(run, "open its terminal") },
-      renderRunDot(run),
-      ` ${run.name}`,
-      renderHookMark(run, null),
-    );
-    row.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (run.state === "running_here") actions.openRunTerminal(task, run);
-    });
-    return createElement("div", { class: "card-row" }, row, renderRunCloseMark(task, run, actions));
-  });
+  // moon: a hook's ended run is listed in its hook's past sessions, not on the card.
+  const runs = task.runs.filter((run) => run.state !== "ended" || !run.startedByHook).map((run) => renderCardRun(task, run, actions));
   const tagsAction = createElement("button", { class: "card-action" }, "[tags]");
   tagsAction.addEventListener("click", openPaneAt(".tag-input"));
   const pills = task.tags.map((tag) => {
@@ -154,26 +143,56 @@ export function focusTaskPaneField(field: PaneField): void {
   requestAnimationFrame(tryFocus);
 }
 
-/** Each review as a row - status, PR, subject - that opens the review page in a frame tab. */
+/** moon's `pending()`: a review is open until its work is committed, pushed or deployed. */
+function isReviewPending(review: ReviewView): boolean {
+  return !["committed", "pushed", "deployed"].includes(review.status);
+}
+
+/** moon's review mark: an amber dot while open, a green disc with a check once done. */
+function renderReviewMark(pending: boolean): HTMLElement {
+  return createElement("span", { class: `review-mark ${pending ? "pending" : "done"}` });
+}
+
+/**
+ * As moon draws them: one row for all the task's reviews (its mark, "N reviews"), then one
+ * indented row each - mark, subject, then its PR, its status and the × on the right.
+ */
 function renderCardReviews(task: TaskCardView, actions: BoardActions): HTMLElement | null {
   if (!task.reviews.length) return null;
+  const tabTitle = `review - ${task.title}`;
+  const openCount = task.reviews.filter(isReviewPending).length;
+  const count = task.reviews.length === 1 ? "1 review" : `${task.reviews.length} reviews`;
+  const summary = createElement(
+    "a",
+    { class: `card-reviews-summary${openCount ? "" : " done"}`, href: describeReviewUrl(task.id), target: "_blank", title: "Open the task's review" },
+    renderReviewMark(openCount > 0),
+    count,
+  );
+  summary.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openReviewFromClick(event, summary.getAttribute("href")!, tabTitle);
+  });
   const rows = task.reviews.map((review) => {
+    const prUrl = review.pr && /^https?:\/\//.test(review.pr) ? review.pr : null;
+    const href = prUrl ?? describeReviewUrl(task.id, review.status, review.fileName);
+    const subject = review.subject || describePullRequest(review.pr) || (review.branch ? `#${review.branch}` : "");
     const link = createElement(
       "a",
-      { class: "card-review", href: describeReviewUrl(task.id, review.status, review.fileName), target: "_blank", title: review.subject },
-      createElement("span", { class: `review-status ${review.status}` }, review.status),
-      review.pr ? createElement("span", { class: "subtle" }, `PR ${review.pr}`) : null,
-      createElement("span", { class: "card-review-subject" }, review.subject),
+      { class: "card-review", href, target: "_blank", title: prUrl ? `Open ${prUrl}` : review.subject },
+      renderReviewMark(isReviewPending(review)),
+      createElement("span", { class: "card-review-subject" }, subject),
+      review.pr ? createElement("span", { class: "card-review-pr" }, describePullRequest(review.pr)) : null,
+      createElement("span", { class: "card-review-status" }, review.status),
     );
     link.addEventListener("click", (event) => {
       event.stopPropagation();
-      openReviewFromClick(event, link.getAttribute("href")!, `review - ${task.title}`);
+      if (!prUrl) openReviewFromClick(event, href, tabTitle);
     });
     const dismiss = renderCloseMark(`Dismiss this review - deletes .moontasks/reviews/${review.status}/${review.fileName}`, () =>
       api.dismissReview(review.status, review.fileName).then(actions.refreshBoard, showError));
-    return createElement("div", { class: "card-row" }, link, dismiss);
+    return createElement("div", { class: "card-row card-review-row" }, link, dismiss);
   });
-  return createElement("div", { class: "card-reviews" }, ...rows);
+  return createElement("div", { class: "card-reviews" }, summary, ...rows);
 }
 
 /** The card's files as links that open in a new tab; past a few, a count opens the pane. */
@@ -213,11 +232,50 @@ export function describeTagStyle(tag: string): string {
   return FIXED_TAG_STYLES[tag] ?? `--tag-hue:${hueOfTag(tag)}`;
 }
 
+/**
+ * One run as moon lists it on a card: dot, name, hook mark. A going run opens its terminal; an
+ * ended agent run is muted, with a hollow dot, and a click on it - or on its [resume] - starts
+ * it again where it left off.
+ */
+function renderCardRun(task: TaskCardView, run: RunView, actions: BoardActions): HTMLElement {
+  const resume = () => api.resumeRun(task.id, run.id).then(({ terminalId }) => {
+    actions.refreshBoard();
+    actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
+  }, showError);
+  const hover = run.canResume
+    ? "Start this agent again where it left off"
+    : run.state === "ended" ? "This run has ended" : describeRunHover(run, "open its terminal");
+  const row = createElement(
+    "button",
+    { class: `card-run ${run.state}${run.canResume ? " resumable" : ""}`, title: hover },
+    renderRunDot(run),
+    ` ${run.name}`,
+    renderHookMark(run, null),
+  );
+  row.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (run.state === "running_here") actions.openRunTerminal(task, run);
+    else if (run.canResume) void resume();
+  });
+  let resumeButton: HTMLElement | null = null;
+  if (run.canResume) {
+    resumeButton = createElement("button", { class: "card-run-resume", title: hover }, "[resume]");
+    resumeButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void resume();
+    });
+  }
+  return createElement("div", { class: "card-row" }, row, resumeButton, renderRunCloseMark(task, run, actions));
+}
+
 /** moon's × on a run row: a running one asks first, since ending it stops the agent. */
-function renderRunCloseMark(task: TaskCardView, run: TaskCardView["runs"][number], actions: BoardActions): HTMLElement {
+function renderRunCloseMark(task: TaskCardView, run: RunView, actions: BoardActions): HTMLElement {
   const removeRun = () => api.removeRunOfTask(task.id, run.id).then(actions.refreshBoard, showError);
   if (run.state === "running_elsewhere") {
     return renderCloseMark("Take this run off the task, where it goes on going", removeRun);
+  }
+  if (run.state === "ended") {
+    return renderConfirmingCloseMark("Take this run off the task", "remove", "this takes the run off the task for good", removeRun);
   }
   const isShell = run.kind === "shell";
   return renderConfirmingCloseMark(

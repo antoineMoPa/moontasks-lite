@@ -75,7 +75,8 @@ function createReviewLink(attributes: Record<string, string>, text: string, tabT
 }
 
 /** `PR 412` from a number or a pull request URL. */
-function describePullRequest(pr: string): string {
+export function describePullRequest(pr: string | undefined): string {
+  if (!pr) return "";
   return `PR ${/(\d+)\/?$/.exec(pr)?.[1] ?? pr}`;
 }
 

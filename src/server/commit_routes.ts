@@ -1,0 +1,61 @@
+// /api/commit*: moon's commit pane for the repo a review page shows. What is staged and where a
+// push goes, "stage all", the messages of the reviews waiting on it, and the runs.
+
+import type { PtyRegistry } from "../agents/pty_sessions.js";
+import type { CommitPanelData, CommitRunKind } from "../board_types.js";
+import { collectPendingReviews, chooseRequestedMessage, describeReviewMessage } from "../commit/commit_reviews.js";
+import { CommitRuns } from "../commit/commit_runs.js";
+import { readCommitState, stageEveryChange } from "../commit/commit_state.js";
+import { findReviewRepoPath } from "../review/review_diff.js";
+import { UserError } from "../store/board_file.js";
+import { findReviewOfBody, type ApiHandler, type JsonBody } from "./review_routes.js";
+
+/** Routes are built per request; the runs live as long as the server's PTYs. */
+const commitRunsOfPtys = new WeakMap<PtyRegistry, CommitRuns>();
+const RUN_KINDS: CommitRunKind[] = ["commit", "push", "pr"];
+
+export function buildCommitRoutes(boardRepo: string, ptys: PtyRegistry): Array<[string, RegExp, ApiHandler]> {
+  let runs = commitRunsOfPtys.get(ptys);
+  if (!runs) commitRunsOfPtys.set(ptys, (runs = new CommitRuns(ptys)));
+  const commitRuns = runs;
+  return [
+    ["GET", /^\/api\/commit$/, (_, __, url) => readCommitPanelData(boardRepo, commitRuns, readRefOfQuery(url))],
+    ["POST", /^\/api\/commit\/stage-all$/, (_, body) => {
+      stageEveryChange(findCommitRepoPath(boardRepo, body));
+      return { ok: true };
+    }],
+    ["POST", /^\/api\/commit\/runs$/, (_, body) => {
+      const kind = RUN_KINDS.find((candidate) => candidate === body.kind);
+      if (!kind) throw new UserError("kind must be commit, push or pr");
+      const message = typeof body.message === "string" ? body.message : null;
+      if (kind === "commit" && message === null) throw new UserError("a commit needs a message");
+      return commitRuns.startCommitRun(boardRepo, findCommitRepoPath(boardRepo, body), { kind, message, pushesFirst: body.pushesFirst === true }, readShownReviewKey(body));
+    }],
+    ["GET", /^\/api\/commit\/runs\/([^/]+)$/, ([runId]) => commitRuns.readCommitRun(runId!)],
+  ];
+}
+
+function readRefOfQuery(url: URL): JsonBody {
+  return { task: url.searchParams.get("task"), review: url.searchParams.get("review"), repo: url.searchParams.get("repo") };
+}
+
+function readShownReviewKey(body: JsonBody): string | null {
+  return typeof body.task === "string" && typeof body.review === "string" ? body.review : null;
+}
+
+function findCommitRepoPath(boardRepo: string, body: JsonBody): string {
+  return findReviewRepoPath(boardRepo, findReviewOfBody(boardRepo, body).review);
+}
+
+function readCommitPanelData(boardRepo: string, runs: CommitRuns, ref: JsonBody): CommitPanelData {
+  const repoPath = findCommitRepoPath(boardRepo, ref);
+  const state = readCommitState(repoPath);
+  const pending = collectPendingReviews(boardRepo, repoPath, state.branchName);
+  return {
+    repoPath,
+    state,
+    requestedMessage: chooseRequestedMessage(pending, readShownReviewKey(ref)),
+    pendingReviews: pending.map(describeReviewMessage),
+    run: runs.findLastRunOfRepo(repoPath),
+  };
+}

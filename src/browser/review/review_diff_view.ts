@@ -4,6 +4,7 @@
 
 import type { CommentTarget, DiffFile, DiffHunk, ReviewComment, ReviewPageData } from "../../board_types.js";
 import { createElement } from "../dom_helpers.js";
+import { captureCodeTextSelection, hasSelectedText, restoreCodeTextSelection } from "./code_text_selection.js";
 import { highlightCodeLine } from "./syntax_tokens.js";
 import { findChangedWordsOfHunk, markChangedWords } from "./word_diff.js";
 
@@ -58,16 +59,20 @@ function watchLazyHunks(container: HTMLElement): void {
   lazyHunks?.disconnect();
   lazyHunks = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      lazyHunks?.unobserve(entry.target);
-      fillersOfLazyHunks.get(entry.target)?.();
-      fillersOfLazyHunks.delete(entry.target);
+      if (entry.isIntersecting) fillLazyHunk(entry.target);
     }
   }, { root: container, rootMargin: `${LAZY_MARGIN_PX}px 0px` });
 }
 
+function fillLazyHunk(rows: Element): void {
+  lazyHunks?.unobserve(rows);
+  fillersOfLazyHunks.get(rows)?.();
+  fillersOfLazyHunks.delete(rows);
+}
+
 export function renderDiffView(container: HTMLElement, state: DiffViewState, actions: DiffViewActions): void {
   const { files } = state.data.diff;
+  const selectedText = captureCodeTextSelection(container);
   minimapCards = [];
   watchLazyHunks(container);
   const label = createElement("div", { class: "diff__label" }, state.data.diff.commit ? "commit" : "unstaged", createElement("b", {}, String(files.length)));
@@ -83,6 +88,8 @@ export function renderDiffView(container: HTMLElement, state: DiffViewState, act
     ...files.map((file, index) => renderFileBlock(file, index, state, actions)),
     createElement("div", { style: "height:300px" }),
   );
+  // Selected text outlives the redraw that its own release, or a reload, brings.
+  if (selectedText && restoreCodeTextSelection(container, selectedText, fillLazyHunk)) return;
   const composer = container.querySelector<HTMLTextAreaElement>(".composer__input");
   if (composer && document.activeElement !== composer) {
     composer.focus();
@@ -135,7 +142,7 @@ function renderHunk(file: DiffFile, hunk: DiffHunk, state: DiffViewState, action
       removed ? createElement("span", { class: "count count--removed" }, `−${removed}`) : "",
     ),
   );
-  const rows = createElement("div", { class: "hunk__rows" });
+  const rows = createElement("div", { class: "hunk__rows", "data-hunk-id": hunk.id });
   const comments = state.data.comments.filter((comment) => comment.hunkId === hunk.id);
   const card = createElement("div", { class: `hunk${selection ? " is-active" : ""}`, "data-card": "" }, toolbar, rows);
   minimapCards.push({
@@ -164,6 +171,8 @@ function fillHunkRows(rows: HTMLElement, file: DiffFile, hunk: DiffHunk, comment
     const kind = line.kind === "add" ? "a" : line.kind === "del" ? "r" : "c";
     const code = createElement("code", { class: "diff-code" });
     highlightCodeLine(line.text, code);
+    // A blank line with nothing in it would be left out of the copied text.
+    if (!line.text) code.append(createElement("br"));
     markChangedWords(code, changedWords.get(index) ?? []);
     const row = createElement(
       "div",
@@ -177,7 +186,10 @@ function fillHunkRows(rows: HTMLElement, file: DiffFile, hunk: DiffHunk, comment
     if (selection && index === selection.last && !state.composerOpen) {
       const bubble = createElement("span", { class: "comment-bubble", title: "comment on these lines" }, createElement("i"), createElement("i"), createElement("i"));
       bubble.addEventListener("pointerdown", (event) => event.stopPropagation());
-      bubble.addEventListener("click", () => actions.selectLines(selection, true));
+      bubble.addEventListener("click", () => {
+        window.getSelection()?.removeAllRanges();
+        actions.selectLines(selection, true);
+      });
       row.append(bubble);
     }
     rows.append(row);
@@ -186,11 +198,16 @@ function fillHunkRows(rows: HTMLElement, file: DiffFile, hunk: DiffHunk, comment
   });
 }
 
-/** Click a line, drag across lines, or shift-click to grow the selection - within one hunk. */
+/** Click a line, drag across lines, or shift-click to grow the selection - within one hunk.
+ * A drag over the code also selects its text, to copy; one down the line numbers selects only lines. */
 function attachLineSelection(rows: HTMLElement, path: string, hunkId: string, state: DiffViewState, actions: DiffViewActions): void {
   rows.addEventListener("pointerdown", (down) => {
     const startRow = (down.target as HTMLElement).closest<HTMLElement>(".diff-row");
-    if (!startRow || down.button !== 0) return;
+    // A ctrl-click is macOS's right click: its menu copies the text already selected.
+    if (!startRow || down.button !== 0 || down.ctrlKey) return;
+    // A press on selected text would drag that text away instead of selecting anew.
+    window.getSelection()?.removeAllRanges();
+    const selectsText = !down.shiftKey && !(down.target as HTMLElement).closest(".diff-num, .diff-mark");
     const start = Number(startRow.dataset.index);
     const current = state.selection;
     const anchor = down.shiftKey && current?.hunkId === hunkId ? current.first : start;
@@ -212,12 +229,17 @@ function attachLineSelection(rows: HTMLElement, path: string, hunkId: string, st
     const finishSelection = () => {
       window.removeEventListener("pointermove", extendSelection);
       window.removeEventListener("pointerup", finishSelection);
-      actions.selectLines({ path, hunkId, first: Math.min(anchor, last), last: Math.max(anchor, last) }, false);
+      window.removeEventListener("pointercancel", finishSelection);
+      const [first, end] = [Math.min(anchor, last), Math.max(anchor, last)];
+      // Text picked in the lines already selected: nothing to redraw.
+      if (hasSelectedText() && current?.hunkId === hunkId && current.first === first && current.last === end) return;
+      actions.selectLines({ path, hunkId, first, last: end }, false);
     };
     paintSelection();
     window.addEventListener("pointermove", extendSelection);
     window.addEventListener("pointerup", finishSelection);
-    down.preventDefault();
+    window.addEventListener("pointercancel", finishSelection);
+    if (!selectsText) down.preventDefault();
   });
 }
 

@@ -4,7 +4,7 @@
 import type { BoardView, ReviewView, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl, describeTaskFileUrl } from "./api_client.js";
 import { openReviewFromClick } from "./review_pane.js";
-import { describePullRequest } from "./task_pane_rows.js";
+import { describePullRequest, describeReviewWithSubmodule } from "./task_pane_rows.js";
 import type { BoardActions, BoardViewState } from "./board_view.js";
 import { openTaskFileFromClick } from "./files/file_opening.js";
 import { openTaskHtmlFromClick } from "./web_pane.js";
@@ -201,9 +201,10 @@ function renderCardReviews(task: TaskCardView, actions: BoardActions): HTMLEleme
     const prUrl = review.prUrl ?? null;
     const href = prUrl ?? describeReviewUrl(task.id, review.status, review.fileName);
     const subject = review.subject || describePullRequest(review.pr) || (review.branch ? `#${review.branch}` : "");
+    const name = describeReviewWithSubmodule(review);
     const link = createElement(
       "a",
-      { class: "card-review", href, target: "_blank", title: prUrl ? `Open ${prUrl}` : review.subject },
+      { class: "card-review", href, target: "_blank", title: prUrl ? `${name}\nOpen ${prUrl}` : name },
       renderReviewMark(isReviewPending(review)),
       createElement("span", { class: "card-review-subject" }, subject),
       review.pr ? createElement("span", { class: "card-review-pr" }, describePullRequest(review.pr)) : null,

@@ -61,10 +61,18 @@ export function renderFileRows(task: TaskCardView, refreshBoard: () => void): HT
   );
 }
 
+/** `submoduleA: review name`, from the folder name of the review's repo; only the name for the board's own repo. */
+export function describeReviewWithSubmodule(review: ReviewView): string {
+  const submoduleName = (review.repo ?? "").split("/").filter((part) => part && part !== ".").pop();
+  return submoduleName ? `${submoduleName}: ${review.subject}` : review.subject;
+}
+
 /** A review opens its pull request when it names one, else lite's review page (its commit once committed). */
 function describeReviewLink(task: TaskCardView, review: ReviewView): { href: string; hover: string } {
-  if (review.prUrl) return { href: review.prUrl, hover: `Open ${review.prUrl}` };
-  return { href: describeReviewUrl(task.id, review.status, review.fileName), hover: review.commit ? "Open this commit's review" : "Open these changes' review" };
+  const name = describeReviewWithSubmodule(review);
+  if (review.prUrl) return { href: review.prUrl, hover: `${name}\nOpen ${review.prUrl}` };
+  const opens = review.commit ? "Open this commit's review" : "Open these changes' review";
+  return { href: describeReviewUrl(task.id, review.status, review.fileName), hover: `${name}\n${opens}` };
 }
 
 /** A link to a review page opens in a frame tab; a pull request's URL still opens in the browser. */

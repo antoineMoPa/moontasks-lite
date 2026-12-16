@@ -422,7 +422,7 @@ export class FramesView {
     if (this.divider) {
       this.divider = null;
       document.body.classList.remove("fr-resizing");
-      this.renderWorkspace();
+      this.host.querySelector(".fr-divider.dragging")?.classList.remove("dragging");
       this.app.onLayoutChanged?.();
       return;
     }
@@ -487,7 +487,8 @@ export class FramesView {
     const usable = Math.max((horizontal ? rect.width : rect.height) - DIVIDER_PX * (node.children.length - 1), 1);
     this.divider = { path, index, horizontal, usable, last: horizontal ? event.clientX : event.clientY };
     document.body.classList.add("fr-resizing");
-    this.renderWorkspace();
+    // Marked in place: a rebuild moves every pane, and a moved iframe (a review) reloads and flashes.
+    (event.currentTarget as HTMLElement).classList.add("dragging");
   }
   private moveDivider(event: PointerEvent): void {
     const divider = this.divider!;

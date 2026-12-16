@@ -17,13 +17,18 @@ export interface OpenFileRequest {
   workLogStamp?: string;
   /** `path` is absolute: a file a shell granted (`edit` on .git/COMMIT_EDITMSG, or outside the repo). */
   absolute?: boolean;
-  /** Open it editable (`edit --wait`: an editor someone waits on). */
+  /** Open it editable (`edit --wait`: an editor someone waits on; a web pane's [edit file]). */
   editing?: boolean;
 }
 
 /** Open a repo file in a file tab, or bring its tab forward (at `line`, when given). */
 export function openFileInTab(path: string, line?: number, workLogStamp?: string): void {
   document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail: { path, line, workLogStamp } }));
+}
+
+/** Open a repo file as editable text, even a web page (a web pane's [edit file]). */
+export function openFileForEditing(path: string): void {
+  document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail: { path, editing: true } }));
 }
 
 /**

@@ -10,7 +10,7 @@
 import { createElement, showError } from "./dom_helpers.js";
 import type { FramesLayout, Id } from "./frames/frames_layout.js";
 import type { FramePane, FramesView } from "./frames/frames_view.js";
-import { OPEN_FILE_EVENT, openFileInTab, type OpenFileRequest } from "./files/file_opening.js";
+import { OPEN_FILE_EVENT, openFileForEditing, type OpenFileRequest } from "./files/file_opening.js";
 import "./web_pane.css";
 
 const OPEN_WEB_PAGE_EVENT = "moontasks:open-web-page";
@@ -141,10 +141,10 @@ export function installWebPanes(host: WebPanesHost): void {
 
   document.addEventListener(OPEN_WEB_PAGE_EVENT, (event) => openWebPaneTab((event as CustomEvent<OpenWebPageRequest>).detail));
   // A repo .html asked for from the tree or the palette is a page to see: it goes to a web pane
-  // before the file tabs hear of it. [edit file] asks again with a line, which keeps the text.
+  // before the file tabs hear of it. A line or an edit ([edit file]) keeps the text.
   window.addEventListener(OPEN_FILE_EVENT, (event) => {
-    const { path, line } = (event as CustomEvent<OpenFileRequest>).detail;
-    if (!path || line !== undefined || !isWebPageName(path)) return;
+    const { path, line, editing } = (event as CustomEvent<OpenFileRequest>).detail;
+    if (!path || line !== undefined || editing || !isWebPageName(path)) return;
     event.stopImmediatePropagation();
     openRepoFileInWebPane(path.replace(/^\.?\/+/, ""));
   }, true);
@@ -179,7 +179,7 @@ function createWebPaneElement(url: string, repoPath?: string): HTMLElement {
   const header = createElement("div", { class: "web-pane-header" },
     createElement("span", { class: "web-pane-url", title: absolute }, repoPath ?? describeShownUrl(absolute)),
     createElement("div", { class: "web-pane-buttons" },
-      repoPath ? createWebPaneButton("[edit file]", "Open the file as text", () => openFileInTab(repoPath, 1)) : null,
+      repoPath ? createWebPaneButton("[edit file]", "Edit the file as text", () => openFileForEditing(repoPath)) : null,
       createWebPaneButton("[reload]", "Load the page again", () => {
         frame.removeAttribute("src");
         loadPage();

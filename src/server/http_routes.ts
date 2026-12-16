@@ -40,6 +40,7 @@ import { buildCommitRoutes } from "./commit_routes.js";
 import { buildPaletteRoutes } from "./palette_routes.js";
 import { buildProjectRoutes } from "../project/project_routes.js";
 import { buildProjectSwitchRoutes } from "../project/project_switch_routes.js";
+import { startReplacementServer } from "./server_restart.js";
 import { findRepoFiles, resolveRepoFilePath, searchRepoContents } from "../repo/repo_search.js";
 import { DONE_COLUMN_ID, readBoardSnapshot } from "./board_snapshot.js";
 import { isColumnSort } from "../store/column_sort.js";
@@ -83,6 +84,8 @@ export interface HttpContext {
   token: string;
   port: number;
   browserDir: string;
+  /** Quit as on ctrl+c: windows, shells, then the process. */
+  stopServer(): void;
 }
 
 
@@ -156,8 +159,16 @@ async function answerApiRequest(
   sendJson(response, 404, { error: "no such route" });
 }
 
-function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[string, RegExp, ApiHandler]> {
+/** How long the restarted page has to get its answer before this server quits. */
+const RESTART_QUIT_DELAY_MS = 400;
+
+function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }: HttpContext): Array<[string, RegExp, ApiHandler]> {
   return [
+    ["POST", /^\/api\/server\/restart$/, async (_, body) => {
+      const url = await startReplacementServer(repoPath, body.window === true);
+      setTimeout(stopServer, RESTART_QUIT_DELAY_MS);
+      return { url };
+    }],
     ["GET", /^\/api\/board$/, () => readBoardSnapshot(repoPath, runs)],
     ...buildProjectSwitchRoutes(repoPath),
     ["POST", /^\/api\/tasks$/, (_, body) => ({

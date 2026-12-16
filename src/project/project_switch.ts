@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RecentProject } from "../board_types.js";
 import { UserError } from "../store/board_file.js";
-import { askMoonProcess, findLiteServersOfRepo, WINDOW_ENV } from "../wire/instance_socket.js";
+import { askMoonProcess, findLiteServersOfRepo, STILL_STARTING, WINDOW_ENV } from "../wire/instance_socket.js";
 import { findSettingsPath } from "./workspace_colors.js";
 
 /** moon_core settings.rs RECENT_PROJECTS_KEPT. */
@@ -119,8 +119,15 @@ export function checkOpenableFolder(folder: string): void {
   if (!statSync(folder).isDirectory()) throw new UserError(`${folder} is a file, not a folder`);
 }
 
-/** The URL of a lite server already serving `repoPath` (as typed, or by its real path), or null. */
-async function askBoardUrlOfServedRepo(repoPath: string): Promise<string | null> {
+/** Where the window goes: a board URL, or nowhere when an older server opened its own window. */
+export type BoardReached = { url: string } | { openedWindow: true };
+
+/**
+ * The URL of a lite server already serving `repoPath` (as typed, or by its real path). A server
+ * from before `board_url` opens a window of its own instead, rather than a second server starting.
+ */
+async function askBoardUrlOfServedRepo(repoPath: string): Promise<BoardReached | null> {
+  const older: number[] = [];
   const names = new Set([repoPath]);
   try {
     names.add(realpathSync(repoPath));
@@ -131,8 +138,13 @@ async function askBoardUrlOfServedRepo(repoPath: string): Promise<string | null>
     for (const pid of findLiteServersOfRepo(name)) {
       if (pid === process.pid) continue;
       const answer = await askMoonProcess(pid, { ask: "board_url" }).catch(() => null);
-      if (answer?.answer === "board_url") return answer.url;
+      if (answer?.answer === "board_url") return { url: answer.url };
+      if (answer?.answer === "refused" && answer.reason !== STILL_STARTING) older.push(pid);
     }
+  }
+  for (const pid of older) {
+    const answer = await askMoonProcess(pid, { ask: "open_window" }).catch(() => null);
+    if (answer?.answer === "opened") return { openedWindow: true };
   }
   return null;
 }
@@ -142,8 +154,17 @@ function describeServerLogPath(): string {
   return join(process.env.HOME || homedir(), ".moontasks", "lite-servers.log");
 }
 
-/** Start `moontasks-lite --repo <repoPath> --no-open` on its own, outliving this server. */
-function startDetachedServer(repoPath: string): { exited: () => number | null | undefined } {
+export interface StartedServer {
+  pid: number;
+  /** Its exit code once it exited, undefined while it runs. */
+  exited(): number | null | undefined;
+}
+
+/**
+ * Start `moontasks-lite --repo <repoPath> <windowArgs>` on its own, in its own session, so it
+ * outlives this server and the shell it was asked from. `--no-open` serves without a window.
+ */
+export function startDetachedServer(repoPath: string, windowArgs: string[]): StartedServer {
   const cliPath = join(dirname(fileURLToPath(import.meta.url)), "..", "server", "cli.js");
   const logPath = describeServerLogPath();
   mkdirSync(dirname(logPath), { recursive: true });
@@ -153,7 +174,7 @@ function startDetachedServer(repoPath: string): { exited: () => number | null | 
   delete env[WINDOW_ENV];
   delete env.MOONTASKS_REPO;
   delete env.MOONTASKS_LITE_DEV_TOKEN;
-  const child = spawn(process.execPath, [cliPath, "--repo", repoPath, "--no-open"], {
+  const child = spawn(process.execPath, [cliPath, "--repo", repoPath, ...windowArgs], {
     cwd: repoPath,
     env,
     detached: true,
@@ -165,7 +186,21 @@ function startDetachedServer(repoPath: string): { exited: () => number | null | 
     exitCode = code;
   });
   child.unref();
-  return { exited: () => exitCode };
+  if (child.pid === undefined) throw new UserError(`could not start a server for ${repoPath}`);
+  return { pid: child.pid, exited: () => exitCode };
+}
+
+/** The URL of a server just started, once it listens. */
+export async function waitForStartedServerUrl(repoPath: string, started: StartedServer): Promise<string> {
+  const deadline = Date.now() + SERVER_START_MS;
+  while (Date.now() < deadline) {
+    await new Promise((wake) => setTimeout(wake, SERVER_POLL_MS));
+    const answer = await askMoonProcess(started.pid, { ask: "board_url" }).catch(() => null);
+    if (answer?.answer === "board_url") return answer.url;
+    const code = started.exited();
+    if (code !== undefined) throw new UserError(`the board of ${repoPath} did not start (exit ${code ?? "signal"}): ${readLogTail()}`);
+  }
+  throw new UserError(`the board of ${repoPath} did not start within ${SERVER_START_MS / 1000} s; see ${describeServerLogPath()}`);
 }
 
 function readLogTail(): string {
@@ -177,19 +212,10 @@ function readLogTail(): string {
 }
 
 /** The board URL of `repoPath`: from the lite server serving it, or from one started for it. */
-export async function findBoardUrlOfRepo(repoPath: string): Promise<string> {
+export async function findBoardUrlOfRepo(repoPath: string): Promise<BoardReached> {
   const served = await askBoardUrlOfServedRepo(repoPath);
   if (served) return served;
-  const started = startDetachedServer(repoPath);
-  const deadline = Date.now() + SERVER_START_MS;
-  while (Date.now() < deadline) {
-    await new Promise((wake) => setTimeout(wake, SERVER_POLL_MS));
-    const url = await askBoardUrlOfServedRepo(repoPath);
-    if (url) return url;
-    const code = started.exited();
-    if (code !== undefined) throw new UserError(`the board of ${repoPath} did not start (exit ${code ?? "signal"}): ${readLogTail()}`);
-  }
-  throw new UserError(`the board of ${repoPath} did not start within ${SERVER_START_MS / 1000} s; see ${describeServerLogPath()}`);
+  return { url: await waitForStartedServerUrl(repoPath, startDetachedServer(repoPath, ["--no-open"])) };
 }
 
 /** Whether `folder` is the repo this server serves, by name or by real path. */

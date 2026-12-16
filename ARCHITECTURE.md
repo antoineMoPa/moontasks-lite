@@ -28,6 +28,8 @@
   server already serving it (asked for its URL over its socket, `board_url`), or one started
   detached (`--no-open`, log in `~/.moontasks/lite-servers.log`). The old server keeps serving.
   Each server's token cookie is named after its port, so both stay signed in.
+  Window › Restart (and `moontasks-lite restart` / `stop`): a new server starts detached, and the
+  old one quits once the new one answers `board_url`, with its windows and shells.
 - **Browser** (`src/browser/`): board, task pane and terminal tabs (`@wterm/dom` + `@wterm/ghostty`).
 - `src/board_types.ts`: the types the server and browser share.
 

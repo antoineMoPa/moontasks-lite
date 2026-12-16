@@ -10,7 +10,7 @@ import { resolveRepoFileForReading } from "../files/repo_paths.js";
 import type { EditWaits } from "./edit_waits.js";
 import type { AgentRuns } from "../agents/agent_runs.js";
 import type { PtyRegistry } from "../agents/pty_sessions.js";
-import type { InstanceAnswer, InstanceAsk } from "./instance_socket.js";
+import { STILL_STARTING, type InstanceAnswer, type InstanceAsk } from "./instance_socket.js";
 import { describeShownText, tellTerminalLine } from "./told_lines.js";
 import { checkOneLine, describeLoggedLine, describeTypedLine } from "./wire_lines.js";
 
@@ -71,7 +71,7 @@ export async function answerInstanceAsk(context: InstanceAskContext, ask: Instan
       return { answer: "opened" };
     case "board_url": {
       const url = context.describeBoardUrl();
-      return url ? { answer: "board_url", url } : { answer: "refused", reason: "this board is still starting" };
+      return url ? { answer: "board_url", url } : { answer: "refused", reason: STILL_STARTING };
     }
     case "still_open":
       return context.editWaits.isWaitedTabStillOpen(ask.path, (tabPath) => context.isFileTabOpen(tabPath))

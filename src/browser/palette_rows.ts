@@ -4,6 +4,7 @@
 import { PROJECT_COMMANDS } from "../board_types.js";
 import { openProjectSettings } from "./project/project_pane.js";
 import { openSwitchProjectScreen } from "./project/project_switch.js";
+import { restartBoardServer } from "./server_restart.js";
 import { canTargetRunCommand, describeProjectCommand, readProject, runProjectCommand } from "./project/project_state.js";
 import type { BoardView, HistoryThing, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl } from "./api_client.js";
@@ -131,6 +132,7 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
         () => runProjectCommand(target.name, which)));
     }
   }
+  rows.push(command("RestartWindow", "restart", "Start this board's server again on the code installed now (ends its shells)", () => void restartBoardServer()));
   rows.push(command("SwitchProject", "switch project", "Open another project's board in this window", openSwitchProjectScreen));
   rows.push(command("OpenProject", "project settings", "Set the targets the Project menu builds and runs, and this window's color", openProjectSettings));
   // moon's work_log_commands: `wl` is the short name the palette is typed with.

@@ -20,12 +20,14 @@ import { answerInstanceAsk } from "../wire/instance_asks.js";
 import { askMoonProcess, findLiteServersOfRepo, listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
 import { installLauncher, isRepoWorthRemembering, LAUNCHER_NAME, listTempDirs, readLauncherRepo, recordLastServedRepo, uninstallLauncher } from "./launcher_install.js";
 import { recordRecentProject } from "../project/project_switch.js";
+import { findServersOfRepo, startReplacementServer, stopServers } from "./server_restart.js";
 import { ensureWireFile } from "../wire/wire_broadcasts.js";
 import { runWireOrAgentCommand } from "../wire/wire_cli_entry.js";
 import { runMcpCommand } from "../mcp/mcp_server.js";
 import { runOpenCommand } from "../wire/open_cli.js";
 import { EditWaits } from "../wire/edit_waits.js";
 import { attachSocketRoutes } from "./socket_routes.js";
+import { CliCommand, readCliCommand, readTasksSubcommand, TasksSubcommand } from "./cli_commands.js";
 
 const DEFAULT_PORT = 4790;
 const PORT_ATTEMPTS = 20;
@@ -35,6 +37,7 @@ const USAGE = `moontasks-lite - the moontasks board in its own window, or your b
   moontasks-lite [--repo <path>] [--port <n>] [--no-open] [--browser]
   moontasks-lite tasks new [--column <id>] "<title>"
   moontasks-lite tasks list
+  moontasks-lite restart | stop                          (the board server of this repo: start it again on the code installed, or quit it)
   moontasks-lite edit [--wait] <path>[:<line>]           (a file tab in the open board; or: open)
   moontasks-lite wire post [@<handle>] "<one line>"     (from a task's shell)
   moontasks-lite agent list|start|view|tell ...         (moontasks-lite agent --help)
@@ -58,18 +61,29 @@ interface CliOptions {
 async function runCli(argv: string[]): Promise<void> {
   const options = parseCliOptions(argv);
   const asksForHelp = argv.includes("--help") || argv.includes("-h");
-  // moon's `wire` and `agent`, with their own --help.
-  if (options.words[0] === "wire" || options.words[0] === "agent") {
-    return runWireOrAgentCommand(options.words, asksForHelp, () => findRepoPath(options.repo));
+  const [word, subword, ...rest] = options.words;
+  const command = readCliCommand(word);
+  if (word !== undefined && command === null) throw new Error(`unknown command: ${options.words.join(" ")}\n\n${USAGE}`);
+  switch (command) {
+    // moon's `wire` and `agent`, with their own --help.
+    case CliCommand.Wire:
+    case CliCommand.Agent:
+      return runWireOrAgentCommand(options.words, asksForHelp, () => findRepoPath(options.repo));
+    // moon's `mcp`: the board over MCP on stdin and stdout.
+    case CliCommand.Mcp:
+      if (options.words.filter((each) => each !== "--help" && each !== "-h").length > 1) throw new Error("`moontasks-lite mcp` takes `--repo <path>` and nothing else");
+      return runMcpCommand(asksForHelp ? "" : findRepoPath(options.repo), asksForHelp);
+    // moon's `open` / `edit`: a file in a file tab of the page already open.
+    case CliCommand.Edit:
+    case CliCommand.Open:
+      return runOpenCommand(options.words.slice(1), asksForHelp);
+    case CliCommand.Help:
+      process.stdout.write(USAGE);
+      return;
+    default:
+      break;
   }
-  // moon's `mcp`: the board over MCP on stdin and stdout.
-  if (options.words[0] === "mcp") {
-    if (options.words.filter((word) => word !== "--help" && word !== "-h").length > 1) throw new Error("`moontasks-lite mcp` takes `--repo <path>` and nothing else");
-    return runMcpCommand(asksForHelp ? "" : findRepoPath(options.repo), asksForHelp);
-  }
-  // moon's `open` / `edit`: a file in a file tab of the page already open.
-  if (options.words[0] === "edit" || options.words[0] === "open") return runOpenCommand(options.words.slice(1), asksForHelp);
-  if (options.words[0] === "help" || argv.includes("--help") || argv.includes("-h")) {
+  if (asksForHelp) {
     process.stdout.write(USAGE);
     return;
   }
@@ -77,10 +91,26 @@ async function runCli(argv: string[]): Promise<void> {
   if (options.launcher === "uninstall") return printUninstalledLauncher();
   if (options.launcher === "click") return openBoardFromLauncher(options);
   const repoPath = findRepoPath(options.repo);
-  const [command, subcommand, ...rest] = options.words;
-  if (command === "tasks" && subcommand === "new") return printNewTaskFolder(repoPath, rest.join(" "), options.column);
-  if (command === "tasks" && subcommand === "list") return printBoardTasks(repoPath);
-  if (command) throw new Error(`unknown command: ${options.words.join(" ")}\n\n${USAGE}`);
+  const refuseSubcommand = () => {
+    throw new Error(`unknown command: ${options.words.join(" ")}\n\n${USAGE}`);
+  };
+  switch (command) {
+    case CliCommand.Tasks:
+      switch (readTasksSubcommand(subword)) {
+        case TasksSubcommand.New:
+          return printNewTaskFolder(repoPath, rest.join(" "), options.column);
+        case TasksSubcommand.List:
+          return printBoardTasks(repoPath);
+        default:
+          return refuseSubcommand();
+      }
+    case CliCommand.Stop:
+      return subword === undefined ? printStoppedServers(repoPath) : refuseSubcommand();
+    case CliCommand.Restart:
+      return subword === undefined ? restartBoardServers(repoPath, options) : refuseSubcommand();
+    default:
+      break;
+  }
   await serveBoard(repoPath, options);
 }
 
@@ -141,7 +171,8 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
   // moon's hooks: column hooks and schedules, fired from here while this board is open.
   const hooks = new HookRunner(repoPath, runs, ptys, { checksNetwork: process.env.MOONTASKS_LITE_SKIP_NETWORK_CHECK !== "1" });
   hooks.startLooking();
-  const context = { repoPath, runs, ptys, hooks, token, port: 0, browserDir };
+  let stopServer = () => {};
+  const context = { repoPath, runs, ptys, hooks, token, port: 0, browserDir, stopServer: () => stopServer() };
   let url = "";
   const editWaits = new EditWaits();
   const instanceSocket = listenOnOwnSocket(repoPath, (ask) => answerInstanceAsk({
@@ -189,6 +220,7 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
     server.close();
     process.exit(0);
   };
+  stopServer = shutDown;
   process.on("SIGINT", shutDown);
   process.on("SIGTERM", shutDown);
 }
@@ -243,6 +275,19 @@ function printNewTaskFolder(repoPath: string, title: string, column: string | nu
   const columnId = column ?? readBoardConfig(repoPath).columns[0]!.id;
   const taskId = createTaskFolder(repoPath, title, columnId, "top");
   process.stdout.write(`${join(findTasksRoot(repoPath), taskId)}\n`);
+}
+
+function printStoppedServers(repoPath: string): void {
+  const stopped = stopServers(findServersOfRepo(repoPath));
+  process.stdout.write(stopped.length ? `moontasks-lite: stopped the board server${stopped.length > 1 ? "s" : ""} of ${repoPath} (pid ${stopped.join(", ")})\n` : `moontasks-lite: no board server runs on ${repoPath}\n`);
+}
+
+/** A new server in its own session first (this shell may be one of the old server's), then the old ones quit. */
+async function restartBoardServers(repoPath: string, options: CliOptions): Promise<void> {
+  const old = findServersOfRepo(repoPath);
+  const url = await startReplacementServer(repoPath, options.open && !options.browser);
+  stopServers(old);
+  process.stdout.write(`moontasks-lite: restarted the board of ${repoPath}\n  ${url}\n`);
 }
 
 function printBoardTasks(repoPath: string): void {

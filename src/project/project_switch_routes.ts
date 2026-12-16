@@ -13,10 +13,13 @@ import {
   resolveTypedFolder,
   suggestFolders,
 } from "./project_switch.js";
+import { pickFolder } from "./folder_picker.js";
 
 export interface SwitchAnswer {
   /** Where the window goes; null when the folder is the board already open. */
   url: string | null;
+  /** An older lite server on that repo opened a window of its own. */
+  openedWindow?: boolean;
 }
 
 export function buildProjectSwitchRoutes(repoPath: string): Array<[string, RegExp, ApiHandler]> {
@@ -30,7 +33,13 @@ export function buildProjectSwitchRoutes(repoPath: string): Array<[string, RegEx
       if (body.create === true) createProjectFolder(folder);
       else checkOpenableFolder(folder);
       if (isSameRepo(folder, repoPath)) return { url: null };
-      return { url: await findBoardUrlOfRepo(folder) };
+      const reached = await findBoardUrlOfRepo(folder);
+      return "url" in reached ? { url: reached.url } : { url: null, openedWindow: true };
+    }],
+    ["POST", /^\/api\/projects\/pick$/, async (_, body) => {
+      const purpose = body.purpose === "new" ? "new" : "open";
+      const from = typeof body.from === "string" && body.from.trim() ? resolveTypedFolder(body.from) : "";
+      return { path: await pickFolder(purpose, from) };
     }],
   ];
 }

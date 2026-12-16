@@ -6,6 +6,7 @@ import { requestShellAtRepo } from "../api_client.js";
 import { openPaletteInMode } from "../command_palette.js";
 import { openProjectSettings } from "../project/project_pane.js";
 import { openSwitchProjectScreen } from "../project/project_switch.js";
+import { restartBoardServer } from "../server_restart.js";
 import {
   canTargetRunCommand,
   describeProjectChord,
@@ -77,6 +78,8 @@ export function createAppMenuBar(actions: AppMenuActions): HTMLElement {
       { kind: "item", label: "Close Tab", shortcut: `${MOD}W`, run: actions.closeActiveTab },
       { kind: "separator" },
       { kind: "item", label: "Reload", run: () => location.reload() },
+      // classic's Restart: the server starts again on the code installed now.
+      { kind: "item", label: "Restart", run: () => void restartBoardServer() },
     ] },
   ];
   return createMenuBar(menus);

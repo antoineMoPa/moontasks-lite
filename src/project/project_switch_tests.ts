@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isRequestAuthorized } from "../server/access_token.js";
 import type { IncomingMessage } from "node:http";
+import { describePickerCommand } from "./folder_picker.js";
 import { createProjectFolder, listRecentProjects, readRecentProjectPaths, recordRecentProject, resolveTypedFolder, suggestFolders } from "./project_switch.js";
 
 function createEmptyFolder(): string {
@@ -74,4 +75,15 @@ test("each port's token cookie is its own", () => {
   assert.equal(isRequestAuthorized(request(4790, cookie), "aaa", 4790), true);
   assert.equal(isRequestAuthorized(request(4791, cookie), "bbb", 4791), true);
   assert.equal(isRequestAuthorized(request(4791, cookie), "aaa", 4791), false);
+});
+
+test("the folder picker is AppleScript on macOS, zenity on Linux, none elsewhere", () => {
+  const mac = describePickerCommand("open", "/Users/me/prog", "darwin");
+  assert.equal(mac?.file, "osascript");
+  assert.match(mac!.args[1]!, /choose folder .*POSIX file "\/Users\/me\/prog"/);
+  assert.match(describePickerCommand("new", "/x", "darwin")!.args[1]!, /choose file name/);
+  assert.deepEqual(describePickerCommand("open", "/home/me", "linux", (path) => path === "/usr/bin/zenity"),
+    { file: "zenity", args: ["--file-selection", "--directory", "--filename=/home/me/"] });
+  assert.equal(describePickerCommand("open", "/x", "linux", () => false), null);
+  assert.equal(describePickerCommand("open", "C:\\", "win32"), null);
 });

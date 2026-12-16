@@ -16,6 +16,8 @@ export const ANSWER_TIMEOUT_MS = 2000;
 const LITE_RECORD_SUFFIX = ".lite";
 /** What a lite server calls itself in the window record moon reads (moon's `Instance.program`). */
 export const LITE_PROGRAM = "moontasks-lite";
+/** A lite server's refusal of `board_url` before it listens. */
+export const STILL_STARTING = "this board is still starting";
 
 /** What `moon agent view` wants: serde of moon's `Shown`. */
 export type ShownWanted = "screen" | { last_rows: number };

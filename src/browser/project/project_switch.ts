@@ -5,7 +5,7 @@
 // Picking a project sends the window to that repo's board (see src/project/project_switch.ts).
 
 import type { RecentProject } from "../../board_types.js";
-import { createElement } from "../dom_helpers.js";
+import { createElement, showError as showToast } from "../dom_helpers.js";
 import "./project_switch.css";
 
 /** moon's elide_path at 52 characters, under each recent project's name. */
@@ -14,7 +14,11 @@ const SUGGEST_PAUSE_MS = 120;
 
 interface SwitchAnswer {
   url: string | null;
+  openedWindow?: boolean;
 }
+
+/** What a server from before Switch Project… answers: the page is newer than the server. */
+const OLD_SERVER_ERROR = "no such route";
 
 async function requestSwitchJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -23,6 +27,7 @@ async function requestSwitchJson<T>(method: string, path: string, body?: unknown
     body: body === undefined ? null : JSON.stringify(body),
   });
   const value = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (value.error === OLD_SERVER_ERROR) throw new Error("this board's server started before moontasks-lite was updated: run `moontasks-lite restart` in a shell in this repo, then switch");
   if (!response.ok) throw new Error(value.error ?? `${method} ${path} failed (${response.status})`);
   return value;
 }
@@ -51,6 +56,13 @@ function createLogoBlock(): HTMLElement {
     createElement("img", { class: "switch-logo", src: "/logo-256.png", alt: "" }),
     createElement("div", { class: "switch-name" }, "moontasks"),
   );
+}
+
+/** Where the picker starts: the folder typed, or the folder of what is typed so far. */
+export function readPickerStart(typed: string): string {
+  const trimmed = typed.trim();
+  if (!trimmed || trimmed.endsWith("/")) return trimmed;
+  return trimmed.slice(0, trimmed.lastIndexOf("/") + 1);
 }
 
 let openScreen: HTMLElement | null = null;
@@ -87,6 +99,7 @@ export function openSwitchProjectScreen(): void {
   const folders = createElement("datalist", { id: "switch-folders" });
   const error = createElement("div", { class: "switch-error" });
   const openButton = createElement("button", { class: "switch-button", type: "button" }, "Open board");
+  const chooseButton = createElement("button", { class: "switch-button", type: "button" }, "Choose a folder…");
   const newButton = createElement("button", { class: "switch-button", type: "button" }, "New project…");
   const recent = createElement("div", { class: "switch-recent" });
   const back = createElement("div", { class: "switch-back switch-muted small" });
@@ -104,6 +117,7 @@ export function openSwitchProjectScreen(): void {
       const answer = await requestSwitchJson<SwitchAnswer>("POST", "/api/projects/switch", { path, create });
       if (answer.url) window.location.href = answer.url;
       else closeSwitchProjectScreen();
+      if (answer.openedWindow) showToast(`${path} opened in its own window: its server predates Switch Project…`);
     } catch (failure) {
       screen.replaceChildren(column);
       showError(failure instanceof Error ? failure.message : String(failure));
@@ -111,14 +125,41 @@ export function openSwitchProjectScreen(): void {
     }
   };
 
+  /** The system picker, opened by the server; then the folder picked opens (or is made). */
+  const pickThenGo = async (purpose: "open" | "new") => {
+    showError("");
+    try {
+      const { path } = await requestSwitchJson<{ path: string | null }>("POST", "/api/projects/pick", { purpose, from: readPickerStart(input.value) });
+      if (path) await goToProject(path, purpose === "new");
+    } catch (failure) {
+      showError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+
   let suggestTimer: number | undefined;
-  let suggested: string[] = [];
+  /** The folders that complete what is typed; errors show under the box. */
+  const fetchSuggestions = async (typed: string): Promise<string[]> => {
+    try {
+      return (await requestSwitchJson<{ folders: string[] }>("GET", `/api/projects/folders?q=${encodeURIComponent(typed)}`)).folders;
+    } catch (failure) {
+      showError(failure instanceof Error ? failure.message : String(failure));
+      return [];
+    }
+  };
   const refreshSuggestions = async () => {
     const typed = input.value;
-    const answer = await requestSwitchJson<{ folders: string[] }>("GET", `/api/projects/folders?q=${encodeURIComponent(typed)}`).catch(() => ({ folders: [] }));
+    const found = await fetchSuggestions(typed);
     if (input.value !== typed) return;
-    suggested = answer.folders;
-    folders.replaceChildren(...answer.folders.map((folder) => createElement("option", { value: folder })));
+    folders.replaceChildren(...found.map((folder) => createElement("option", { value: folder })));
+  };
+  /** A shell's Tab: what every matching folder shares, asked for what is typed right now. */
+  const completeTypedFolder = async () => {
+    const typed = input.value;
+    const found = await fetchSuggestions(typed);
+    if (input.value !== typed) return;
+    const shared = findSharedStart(found);
+    if (shared.length > typed.length) input.value = shared;
+    await refreshSuggestions();
   };
 
   input.addEventListener("input", () => {
@@ -130,16 +171,15 @@ export function openSwitchProjectScreen(): void {
     if (event.key === "Enter") {
       event.preventDefault();
       void goToProject(input.value, false);
-    } else if (event.key === "Tab" && !event.shiftKey && input.value) {
-      // A shell's completion: the part all matching folders share, then the next level's list.
+    } else if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      const shared = findSharedStart(suggested);
-      if (shared.length > input.value.length) input.value = shared;
-      void refreshSuggestions();
+      void completeTypedFolder();
     }
   });
   openButton.addEventListener("click", () => void goToProject(input.value, false));
-  newButton.addEventListener("click", () => void goToProject(input.value, true));
+  chooseButton.addEventListener("click", () => void pickThenGo("open"));
+  // classic's New project… asks where with the picker; what is typed starts it there.
+  newButton.addEventListener("click", () => void pickThenGo("new"));
   screen.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
@@ -153,7 +193,7 @@ export function openSwitchProjectScreen(): void {
     input,
     folders,
     error,
-    createElement("div", { class: "switch-buttons" }, openButton, newButton),
+    createElement("div", { class: "switch-buttons" }, openButton, chooseButton, newButton),
     recent,
     back,
   );

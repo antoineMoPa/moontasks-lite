@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
 import { listRepoFiles } from "../repo/repo_search.js";
 import { UserError } from "../store/board_file.js";
+import { describeTabPathToOpen } from "../files/tab_paths.js";
 import { isEncryptedName, isPictureName, PICTURE_CONTENT_TYPES, readExtension } from "../files/file_names.js";
 import { decryptWithPassphrase, encryptWithPassphrase } from "../files/gpg_files.js";
 import {
@@ -61,6 +62,10 @@ async function routeFileRequest(repoPath: string, request: IncomingMessage, resp
       return sendJson(response, 200, readFileForTab(repoPath, path, url.searchParams.get("since")));
     case "GET /api/files/raw":
       return sendPictureBytes(repoPath, path, response);
+    case "POST /api/files/open": {
+      const body = await readJsonBody(request);
+      return sendJson(response, 200, { path: grantPickedFile(repoPath, readString(body, "path")) });
+    }
     case "PUT /api/files/write": {
       const body = await readJsonBody(request);
       return sendJson(response, 200, writePlainFile(repoPath, readString(body, "path"), readString(body, "content", true)));
@@ -86,6 +91,15 @@ export function listFilesForTree(repoPath: string, includeIgnored: boolean): { f
   const kept = new Set(listed);
   const all = listRepoFiles(repoPath, true);
   return { files: all, ignored: all.filter((path) => !kept.has(path)) };
+}
+
+/** The path a tab opens a file picked by its absolute path by: outside the repo, it is granted. */
+function grantPickedFile(repoPath: string, absolute: string): string {
+  try {
+    return describeTabPathToOpen(repoPath, absolute);
+  } catch (error) {
+    throw new UserError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 function describeFileVersion(absolute: string): string {

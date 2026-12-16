@@ -10,7 +10,7 @@ import { canTargetRunCommand, describeProjectCommand, readProject, runProjectCom
 import type { BoardView, HistoryThing, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl } from "./api_client.js";
 import { openRepoReviewPane, openReviewPane, openSubmoduleReview, openSubmodulesPane, readKnownSubmodules } from "./review_pane.js";
-import { openFileInTab } from "./files/file_opening.js";
+import { openFileInTab, openPickedFileInTab } from "./files/file_opening.js";
 import { showError } from "./dom_helpers.js";
 import { recordInPaletteHistory } from "./palette_history.js";
 import { openWireTab } from "./wire/wire_tab.js";
@@ -175,18 +175,23 @@ function filterRows<T extends PaletteRow>(rows: T[], terms: string[]): T[] {
     .sort((a, b) => Number(!a.title.toLowerCase().startsWith(terms[0]!)) - Number(!b.title.toLowerCase().startsWith(terms[0]!)));
 }
 
-/** A found file's row: its name over its path, the path on disk on hover. */
-export function buildFileRow(path: string, repoPath: string, includeIgnored: boolean, closePalette: ClosePalette): PaletteRow {
+/** A found file's row: its name over its path (`shown`: as it was typed), the path on disk on hover. */
+export function buildFileRow(path: string, shown: string, repoPath: string, closePalette: ClosePalette): PaletteRow {
   return {
     title: path.slice(path.lastIndexOf("/") + 1),
-    description: path,
-    hover: `${repoPath}/${path}`,
+    description: shown,
+    hover: path.startsWith("/") ? path : `${repoPath}/${path}`,
     history: { kind: "file", repo_path: repoPath, file_path: path },
     run: () => {
       closePalette();
-      openFileInTab(path);
+      openPickedFileInTab(path);
     },
   };
+}
+
+/** A folder that completes the typed path: going into it puts it on the line. */
+export function buildFolderRow(line: string, goIntoFolder: (line: string) => void): PaletteRow {
+  return { title: `${line.split("/").at(-2) ?? ""}/`, description: line, staysOpen: true, run: () => goIntoFolder(line) };
 }
 
 /** A matching line's row: the line over where it is. */

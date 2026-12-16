@@ -4,7 +4,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { addRecordToHistory, type HistoryEntry, type HistoryRecord, type HistoryThing } from "../board_types.js";
 
 /** The project's path → its entries, oldest first. */
@@ -33,7 +33,7 @@ export function recordInProjectHistory(repoPath: string, record: HistoryRecord, 
 /** Whether what an entry opens is still there: a file or a line is gone with its file. */
 function isEntryStillOnDisk(entry: HistoryEntry): boolean {
   const thing = entry.thing;
-  if (thing.kind === "file" || thing.kind === "line") return existsSync(join(thing.repo_path, thing.file_path));
+  if (thing.kind === "file" || thing.kind === "line") return existsSync(resolve(thing.repo_path, thing.file_path));
   return true;
 }
 

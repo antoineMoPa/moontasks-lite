@@ -452,3 +452,23 @@ export interface ProjectSettingsView {
   /** Why `.moontasks.json` was not read, when it is there but is not moon's format. */
   fileProblem: string | null;
 }
+
+/** A file or folder that completes a path typed in the file finder. */
+export type CompletedPath = {
+  /** The path as typed, completed: from `~` when it was typed from there; a folder ends in `/`. */
+  line: string;
+  /** Whether the finder's own search lists it (a folder: something in it). */
+  listed: boolean;
+} & (
+  | { kind: "folder" }
+  /** `path` is from the repo root, or absolute for a file a tab has to be granted. */
+  | { kind: "file"; path: string }
+);
+
+export interface PathCompletion {
+  entries: CompletedPath[];
+  /** How many more there are than `entries` holds. */
+  more: number;
+  /** The typed folder is outside the repo, where the search finds nothing. */
+  outsideRepo: boolean;
+}

@@ -6,7 +6,7 @@ import type { BoardView, HistoryEntry, HistoryThing, RunView } from "../board_ty
 import { addRecordToHistory, isSameHistoryThing } from "../board_types.js";
 import { isRunQuiet } from "./run_activity.js";
 import { api } from "./api_client.js";
-import { openFileInTab } from "./files/file_opening.js";
+import { openPickedFileInTab } from "./files/file_opening.js";
 import { QUICK_TASK_AGENTS, type PaletteContext, type PaletteRow } from "./palette_rows.js";
 
 export const HISTORY_LABEL = "history";
@@ -159,7 +159,7 @@ function reachHistoryThing(reach: HistoryReach, thing: HistoryThing): Reach {
       if (!board || board.repoPath !== thing.repo_path) return { kind: "hidden" };
       const open = () => {
         reach.closePalette();
-        openFileInTab(thing.file_path, thing.kind === "line" ? thing.line_number : undefined);
+        openPickedFileInTab(thing.file_path, thing.kind === "line" ? thing.line_number : undefined);
       };
       const name = thing.file_path.slice(thing.file_path.lastIndexOf("/") + 1);
       const row: PaletteRow =

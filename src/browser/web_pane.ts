@@ -54,10 +54,10 @@ export function openTaskFileInWebPane(taskId: string, key: string, name: string)
     .then((url) => openWebPane(url, name), showError);
 }
 
-/** A repo HTML file, with [edit file] in its header. */
+/** A repo HTML file, with [edit file] in its header; one no page is served for (node_modules) opens as text. */
 export function openRepoFileInWebPane(path: string): void {
-  void fetchWebPageUrl(`path=${encodeURIComponent(path)}`)
-    .then((url) => dispatchWebPageRequest({ url, title: path.split("/").pop() ?? path, repoPath: path }), showError);
+  void fetchWebPageUrl(`path=${encodeURIComponent(path)}&ignored`)
+    .then((url) => dispatchWebPageRequest({ url, title: path.split("/").pop() ?? path, repoPath: path }), () => openFileForEditing(path));
 }
 
 async function fetchWebPageUrl(query: string): Promise<string> {
@@ -141,10 +141,10 @@ export function installWebPanes(host: WebPanesHost): void {
 
   document.addEventListener(OPEN_WEB_PAGE_EVENT, (event) => openWebPaneTab((event as CustomEvent<OpenWebPageRequest>).detail));
   // A repo .html asked for from the tree or the palette is a page to see: it goes to a web pane
-  // before the file tabs hear of it. A line or an edit ([edit file]) keeps the text.
+  // before the file tabs hear of it. A line, an edit ([edit file]) or a file outside the repo keeps the text.
   window.addEventListener(OPEN_FILE_EVENT, (event) => {
-    const { path, line, editing } = (event as CustomEvent<OpenFileRequest>).detail;
-    if (!path || line !== undefined || editing || !isWebPageName(path)) return;
+    const { path, line, editing, absolute } = (event as CustomEvent<OpenFileRequest>).detail;
+    if (!path || line !== undefined || editing || absolute || !isWebPageName(path)) return;
     event.stopImmediatePropagation();
     openRepoFileInWebPane(path.replace(/^\.?\/+/, ""));
   }, true);

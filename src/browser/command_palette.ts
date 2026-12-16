@@ -2,6 +2,7 @@
 // typed, files, then content matches. ⌘K and ⌘⇧P open it on commands, ⌘P on files. The two
 // searches have a list of their own each, a switch at the line's end and Tab between them.
 
+import type { PathCompletion } from "../board_types.js";
 import { api } from "./api_client.js";
 import { createElement } from "./dom_helpers.js";
 import {
@@ -9,6 +10,7 @@ import {
   buildCommandSections,
   buildContentRow,
   buildFileRow,
+  buildFolderRow,
   buildQuickTaskSection,
   type ClosePalette,
   type PaletteContext,
@@ -29,6 +31,7 @@ import {
   type HistoryReach,
   type ShownEntry,
 } from "./palette_history.js";
+import { completeTypedLine, isTypedPath, mergeFoundPaths, type FoundPath } from "./palette_paths.js";
 import { renderHistoryBox } from "./palette_history_box.js";
 import { buildShellSection, readShellLine, ShellOutputBox } from "./palette_shell.js";
 import { refreshKnownSubmodules } from "./review_pane.js";
@@ -44,7 +47,7 @@ const FILE_LIMIT = 50;
 
 const HINTS: Record<PaletteMode, string> = {
   all: "Execute a command…",
-  files: "Open a file by name, or by a path with * or ?…",
+  files: "Open a file by name, or by a path: src/*.ts, ../, ~/, /…",
   contents: "Find text in the files…",
 };
 const EMPTY_MESSAGES: Record<PaletteMode, string> = {
@@ -65,7 +68,8 @@ interface SearchState<T> {
 /** moon's file_names::narrows: extending literal terms keeps their text; a regex or wildcard can match new paths. */
 function doesFileQueryNarrow(previous: string, next: string): boolean {
   const isPattern = (query: string) => /[*?]/.test(query) || (query.trim().startsWith("/") && query.trim().endsWith("/") && query.trim().length > 2);
-  return !isPattern(previous) && !isPattern(next) && next.trimStart().startsWith(previous.trim());
+  // A typed path goes into folders: `src/..` finds nothing, `src/../` does.
+  return !isTypedPath(next) && !isPattern(previous) && !isPattern(next) && next.trimStart().startsWith(previous.trim());
 }
 
 /** moon's file_contents::narrows: contents match literally. */
@@ -148,10 +152,12 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
   let rows: PaletteRow[] = [];
   let rowKinds: PaletteSection["kind"][] = [];
   let highlighted = 0;
-  let files: SearchState<string> = { found: [], busy: false, error: null };
+  let files: SearchState<FoundPath> & { completion?: PathCompletion } = { found: [], busy: false, error: null };
   let contents: SearchState<{ path: string; line: number; text: string }> = { found: [], busy: false, error: null };
   let searchTimer: number | undefined;
   let searchGeneration = 0;
+  /** Tab was pressed on a typed path before its rows were in: they complete it as they come. */
+  let tabWaits = false;
   const cursor = new HistoryCursor();
   let shownEntries: ShownEntry[] = [];
   /** The tallest the list has been since something was typed: it does not shrink and grow with each key. */
@@ -197,6 +203,25 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
     input.focus();
   };
 
+  /** Put a path on the finder's line, and list what completes it. */
+  const typeFilePath = (path: string) => {
+    input.value = path;
+    switchMode("files");
+    input.setSelectionRange(path.length, path.length);
+    input.scrollLeft = input.scrollWidth;
+  };
+  /** A shell's Tab on a typed path; false when the line is no path, or nothing is there to complete it with. */
+  const completeTypedPath = (): boolean => {
+    if (mode !== "files" || !isTypedPath(input.value)) return false;
+    const typed = input.value.trim();
+    // The rows up are an earlier line's until this one's are in: Tab waits for them.
+    tabWaits = !files.error && (files.busy || files.searched?.query !== typed);
+    if (tabWaits) return true;
+    const completed = completeTypedLine(typed, files.completion, files.found[highlighted]);
+    if (completed !== null) typeFilePath(completed);
+    return completed !== null || files.found.length > 0;
+  };
+
   const renderLine = () => {
     input.placeholder = HINTS[mode];
     searchLabel.classList.toggle("hidden", !cursor.searching);
@@ -221,7 +246,8 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
   const buildSections = (): PaletteSection[] => {
     const query = input.value;
     const repoPath = context.readBoard()?.repoPath ?? "";
-    const fileRows = files.found.map((path) => buildFileRow(path, repoPath, includeIgnored, closePalette));
+    const fileRows = files.found.map((found) =>
+      found.kind === "folder" ? buildFolderRow(found.line, typeFilePath) : buildFileRow(found.path, found.line ?? found.path, repoPath, closePalette));
     const contentRows = contents.found.map((match) => buildContentRow(match, repoPath, includeIgnored, closePalette));
     if (mode === "files") return [{ kind: "files", header: null, rows: fileRows, keepsEnd: true }];
     if (mode === "contents") return [{ kind: "contents", header: null, rows: contentRows, keepsEnd: true }];
@@ -312,6 +338,9 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
         return [...header, ...elements];
       }),
     );
+    if (mode === "files" && files.completion?.more) {
+      list.append(createElement("div", { class: "palette-empty" }, `${files.completion.more} more: keep typing to narrow them`));
+    }
     list.querySelector(".highlighted")?.scrollIntoView({ block: "nearest" });
     if (!rows.length && !sections.some((section) => section.header)) {
       const waiting = (mode === "files" && files.busy) || (mode === "contents" && contents.busy);
@@ -342,8 +371,10 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
       void api.findFiles(query, includeIgnored).then(
         (answer) => {
           if (generation !== searchGeneration) return;
-          files = { found: answer.files.slice(0, FILE_LIMIT), busy: false, error: null, searched: asked };
+          const { completion } = answer;
+          files = { found: mergeFoundPaths(query, answer.files.slice(0, FILE_LIMIT), completion), busy: false, error: null, searched: asked, completion };
           renderRows();
+          if (tabWaits) completeTypedPath();
         },
         (error: unknown) => {
           if (generation !== searchGeneration) return;
@@ -374,6 +405,7 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
     input.focus();
   });
   input.addEventListener("input", () => {
+    tabWaits = false;
     highlighted = 0;
     renderRows();
     window.clearTimeout(searchTimer);
@@ -396,9 +428,11 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
       if (row) runRow(row);
     }
     else if (event.key === "Tab") {
-      // Tab flips the switch between the two searches; on a found file or line in the
-      // command list, it opens that search's whole list on the same query.
-      if (mode !== "all") switchMode(mode === "files" ? "contents" : "files");
+      // Tab completes a typed path, else flips the switch between the two searches; on a found
+      // file or line in the command list, it opens that search's whole list on the same query.
+      if (!event.shiftKey && completeTypedPath()) {
+        // the line went on
+      } else if (mode !== "all") switchMode(mode === "files" ? "contents" : "files");
       else {
         const kind = rowKinds[highlighted];
         if (!event.shiftKey && (kind === "files" || kind === "contents")) switchMode(kind);

@@ -1,6 +1,6 @@
 // Typed calls to the server's /api/. The token travels as a same-site cookie.
 
-import type { BoardColumn, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun, BuildTarget, ProjectCommand, ProjectSettingsView, WorkspaceColor } from "../board_types.js";
+import type { BoardColumn, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, PathCompletion, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun, BuildTarget, ProjectCommand, ProjectSettingsView, WorkspaceColor } from "../board_types.js";
 
 async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -49,7 +49,8 @@ export const api = {
     requestJson("PATCH", `/api/columns/${encodeURIComponent(columnId)}`, { label }),
   reorderColumns: (ids: string[]) => requestJson("PUT", "/api/columns/order", { ids }),
   findFiles: (query: string, includeIgnored = false) =>
-    requestJson<{ files: string[] }>("GET", `/api/repo/files?q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`),
+    requestJson<{ files: string[]; completion?: PathCompletion }>(
+      "GET", `/api/repo/files?complete&q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`),
   searchContents: (query: string, includeIgnored = false) =>
     requestJson<{ matches: Array<{ path: string; line: number; text: string }> }>(
       "GET", `/api/repo/contents?q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`),

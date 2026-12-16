@@ -41,6 +41,7 @@ import { buildPaletteRoutes } from "./palette_routes.js";
 import { buildProjectRoutes } from "../project/project_routes.js";
 import { buildProjectSwitchRoutes } from "../project/project_switch_routes.js";
 import { startReplacementServer } from "./server_restart.js";
+import { completeTypedPath } from "../repo/path_completion.js";
 import { findRepoFiles, resolveRepoFilePath, searchRepoContents } from "../repo/repo_search.js";
 import { DONE_COLUMN_ID, readBoardSnapshot } from "./board_snapshot.js";
 import { isColumnSort } from "../store/column_sort.js";
@@ -222,7 +223,13 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }: HttpContext
     ...buildHookRoutes(repoPath, hooks),
     ...buildWireRoutes(repoPath, ptys),
     ["POST", /^\/api\/work-log$/, () => openWorkLog(repoPath)],
-    ["GET", /^\/api\/repo\/files$/, (_, __, url) => ({ files: findRepoFiles(repoPath, url.searchParams.get("q") ?? "", 50, url.searchParams.has("ignored")) })],
+    ["GET", /^\/api\/repo\/files$/, (_, __, url) => {
+      const [query, ignored] = [url.searchParams.get("q") ?? "", url.searchParams.has("ignored")];
+      return {
+        files: findRepoFiles(repoPath, query, 50, ignored),
+        ...(url.searchParams.has("complete") ? { completion: completeTypedPath(repoPath, query, ignored) } : {}),
+      };
+    }],
     ["GET", /^\/api\/repo\/contents$/, (_, __, url) => ({ matches: searchRepoContents(repoPath, url.searchParams.get("q") ?? "", url.searchParams.has("ignored")) })],
     ["DELETE", /^\/api\/columns\/([^/]+)$/, ([id]) => {
       if (countColumnTasks(repoPath, id!) > 0) throw new UserError("move its cards out first");

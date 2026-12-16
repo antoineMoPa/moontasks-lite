@@ -3,6 +3,8 @@
 
 import type { TaskFileView } from "../../board_types.js";
 import { readExtension } from "../../files/file_names.js";
+import { showError } from "../dom_helpers.js";
+import { filesApi } from "./files_api.js";
 
 export const OPEN_FILE_EVENT = "moontasks:open-file";
 /** The paths of the page's open file tabs changed: detail is `string[]` (for `edit --wait`). */
@@ -26,6 +28,12 @@ export function openFileInTab(path: string, line?: number, workLogStamp?: string
   document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail: { path, line, workLogStamp } }));
 }
 
+/** Open a file picked in the palette: by its repo path, or by an absolute one, which the server grants first. */
+export function openPickedFileInTab(path: string, line?: number): void {
+  if (!path.startsWith("/")) return openFileInTab(path, line);
+  void filesApi.openPickedFile(path).then((picked) => openFileFromShell(picked.path, line ?? null, false), showError);
+}
+
 /** Open a repo file as editable text, even a web page (a web pane's [edit file]). */
 export function openFileForEditing(path: string): void {
   document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail: { path, editing: true } }));
@@ -37,7 +45,7 @@ export function openFileForEditing(path: string): void {
  */
 const OPENED_IN_THE_BROWSER = new Set(["html", "htm", "pdf", "mp4", "webm", "mov", "zip", "xlsx", "docx", "pptx", "key", "numbers", "pages"]);
 
-/** A file a shell asked for with `edit`: a repo path, or the absolute path the server granted. */
+/** A file a shell asked for with `edit`, or the palette: a repo path, or the absolute path the server granted. */
 export function openFileFromShell(path: string, line: number | null, editing: boolean): void {
   const detail: OpenFileRequest = { path, line: line ?? undefined, absolute: path.startsWith("/"), editing };
   document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail }));

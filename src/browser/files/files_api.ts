@@ -32,6 +32,8 @@ export const filesApi = {
     requestFilesJson<{ files: string[] }>("GET", `/api/repo/files?q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`),
   readFile: (path: string, since?: string) =>
     requestFilesJson<FileRead>("GET", `${withPath("read", path)}${since ? `&since=${encodeURIComponent(since)}` : ""}`),
+  /** The path a tab opens a file picked by its absolute path by: the server grants that one file. */
+  openPickedFile: (path: string) => requestFilesJson<{ path: string }>("POST", "/api/files/open", { path }),
   writeFile: (path: string, content: string) =>
     requestFilesJson<{ version: string }>("PUT", "/api/files/write", { path, content }),
   decryptFile: (path: string, passphrase: string) =>

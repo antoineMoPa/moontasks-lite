@@ -31,6 +31,7 @@ import {
 import { resolve } from "node:path";
 import { requireReviewableRepo } from "../review/submodules.js";
 import type { PtyLaunch, PtyRegistry } from "./pty_sessions.js";
+import { stopAgentOfSessionElsewhere } from "./run_takeover.js";
 
 export class AgentRuns {
   constructor(
@@ -148,13 +149,22 @@ export class AgentRuns {
     return { terminalId: session.id };
   }
 
-  resumeRunOfTask(taskId: string, runId: string): StartedRun {
+  /**
+   * Start an ended agent again where it left off. One another live moon holds (its window
+   * closed, say) is ended there first, by its session id, and resumed here.
+   */
+  async resumeRunOfTask(taskId: string, runId: string): Promise<StartedRun> {
     const metadata = readTaskMetadata(this.repoPath, taskId);
     const run = metadata?.resources?.find((resource) => resource.id === runId);
     if (!metadata || !run) throw new UserError(`task ${taskId} has no run ${runId}`);
-    if (this.describeRunState(run) !== "ended") throw new UserError("that run is still going");
     const agent = run.agent;
     if (agent !== "claude" && agent !== "codex") throw new UserError("only claude and codex runs resume");
+    const state = this.describeRunState(run);
+    if (state === "running_here") throw new UserError("that run is still going");
+    if (state === "running_elsewhere") {
+      if (!run.agent_session_id) throw new UserError("that run goes on in another moon, and has no session id to resume it by");
+      await stopAgentOfSessionElsewhere(run.agent_session_id);
+    }
     const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
     const args = buildAgentResumeArgs(agent, run.agent_session_id ?? null, brief, describeLiteMcpServer());
     const session = this.ptys.startSession(this.buildLaunch(taskId, agent, args));
@@ -232,7 +242,8 @@ export class AgentRuns {
           state,
           terminalId: state === "running_here" ? (resource.terminal_id ?? null) : null,
           startedAtUnix: resource.started_at_unix,
-          canResume: state === "ended" && (agent === "claude" || agent === "codex"),
+          canResume: (agent === "claude" || agent === "codex")
+            && (state === "ended" || (state === "running_elsewhere" && !!resource.agent_session_id)),
           quietForSecs: resource.kind === "agent" && state === "running_here"
             ? (this.ptys.findSession(resource.terminal_id ?? "")?.describeQuietSeconds() ?? null)
             : null,

@@ -1,5 +1,5 @@
 // A task's runs as moon lists them, on a card and, side by side, on the board strip: dot, name,
-// hook mark, [resume] for an ended agent, and the × that closes it (moon's resources.rs).
+// hook mark, [resume] for an ended agent or one another moon holds, and the × that closes it (moon's resources.rs).
 
 import type { RunView } from "../board_types.js";
 import { api } from "./api_client.js";
@@ -19,9 +19,7 @@ export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActi
     actions.refreshBoard();
     actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
   }, showError);
-  const hover = run.canResume
-    ? "Start this agent again where it left off"
-    : run.state === "ended" ? "This run has ended" : describeRunHover(run, "open its terminal");
+  const hover = describeRunRowHover(run);
   const row = createElement(
     "button",
     { class: `card-run ${run.state}${run.canResume ? " resumable" : ""}`, title: hover },
@@ -43,6 +41,13 @@ export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActi
     });
   }
   return createElement("div", { class: "card-row" }, row, resumeButton, renderRunCloseMark(task, run, actions));
+}
+
+/** What a click on a run's row does: open it, resume it, or take it over from another moon. */
+function describeRunRowHover(run: RunView): string {
+  if (run.canResume && run.state === "running_elsewhere") return "Running in another moon (its window closed?): end it there and resume it here";
+  if (run.canResume) return "Start this agent again where it left off";
+  return run.state === "ended" ? "This run has ended" : describeRunHover(run, "open its terminal");
 }
 
 /** moon's × on a run row: a running one asks first, since ending it stops the agent. */

@@ -33,12 +33,13 @@ import {
 import { linkRepoFileToTask, resolveTaskFilePath, unlinkTaskFile } from "../store/task_files.js";
 import { dismissReviewFile } from "../store/reviews.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
-import { isRequestAuthorized } from "./access_token.js";
+import { describeTokenCookieName, isRequestAuthorized } from "./access_token.js";
 import { answerFileRequest } from "./file_routes.js";
 import { buildReviewRoutes, type ApiHandler, type JsonBody } from "./review_routes.js";
 import { buildCommitRoutes } from "./commit_routes.js";
 import { buildPaletteRoutes } from "./palette_routes.js";
 import { buildProjectRoutes } from "../project/project_routes.js";
+import { buildProjectSwitchRoutes } from "../project/project_switch_routes.js";
 import { findRepoFiles, resolveRepoFilePath, searchRepoContents } from "../repo/repo_search.js";
 import { DONE_COLUMN_ID, readBoardSnapshot } from "./board_snapshot.js";
 import { isColumnSort } from "../store/column_sort.js";
@@ -95,7 +96,7 @@ export function handleHttpRequest(context: HttpContext, request: IncomingMessage
     // Trade the token in the opened URL for a same-site cookie, and drop it from the address bar.
     if (!isRequestAuthorized(request, context.token, context.port)) return sendText(response, 403, "wrong token");
     response.writeHead(302, {
-      "set-cookie": `moontasks_token=${context.token}; HttpOnly; SameSite=Strict; Path=/`,
+      "set-cookie": `${describeTokenCookieName(context.port)}=${context.token}; HttpOnly; SameSite=Strict; Path=/`,
       // A desktop window opened on another page of the board: `next` is a path here.
       location: readSafeNextPath(url.searchParams.get("next")),
     });
@@ -158,6 +159,7 @@ async function answerApiRequest(
 function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[string, RegExp, ApiHandler]> {
   return [
     ["GET", /^\/api\/board$/, () => readBoardSnapshot(repoPath, runs)],
+    ...buildProjectSwitchRoutes(repoPath),
     ["POST", /^\/api\/tasks$/, (_, body) => ({
       id: createTaskFolder(repoPath, readString(body, "title"), readString(body, "column"), readEnd(body)),
     })],

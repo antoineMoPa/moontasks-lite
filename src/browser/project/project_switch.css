@@ -1,0 +1,41 @@
+/* moon's launch screen (src/native/app/draw.rs) in its dark palette: bg #10141c, ink #edf3fb,
+   muted #a9b6c4, line #303b4b, accent #ee8d68, warn #ff8d83. The logo is 80px, 8px over a 22px
+   bold name; the box is 460×24 and the buttons 120×24; the recent column is 260px wide. */
+.switch-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 900; overflow: auto;
+  background: #10141c; color: #edf3fb; font: 13px/1.35 -apple-system, system-ui, sans-serif; outline: none; }
+.switch-column { display: flex; flex-direction: column; align-items: center; padding-top: max(0px, calc(28vh - 88px)); padding-bottom: 24px; }
+.switch-column.opening { padding-top: max(0px, calc(40vh - 88px)); }
+.switch-logo-block { display: flex; flex-direction: column; align-items: center; }
+.switch-logo { width: 80px; height: 80px; margin-bottom: 8px; }
+.switch-name { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+.switch-column.opening .switch-name { font-size: 20px; margin-bottom: 10px; }
+.switch-muted { color: #a9b6c4; }
+.switch-muted.small { font-size: 11px; }
+.switch-ask { margin: 18px 0 6px; }
+.switch-path { width: 460px; height: 24px; box-sizing: border-box; padding: 2px 6px; background: #0d121a; color: #edf3fb;
+  border: 1px solid #303b4b; border-radius: 4px; font: 13px -apple-system, system-ui, sans-serif; outline: none; }
+.switch-path:focus { border-color: #ee8d68; }
+.switch-path::placeholder { color: #a9b6c4; opacity: .55; }
+.switch-error { margin-top: 8px; max-width: 520px; color: #ff8d83; text-align: center; white-space: pre-wrap; }
+.switch-buttons { display: flex; gap: 8px; margin-top: 12px; }
+.switch-button { width: 120px; height: 24px; background: #121822; color: #edf3fb; border: 1px solid #303b4b; border-radius: 4px;
+  font: 13px -apple-system, system-ui, sans-serif; cursor: pointer; }
+.switch-button:hover { background: #202938; border-color: #a9b6c4; }
+.switch-button:active { background: #212834; }
+.switch-recent { display: flex; flex-direction: column; align-items: stretch; width: 260px; margin-top: 22px; }
+.switch-recent:empty { display: none; }
+.switch-recent-title { text-align: center; margin-bottom: 6px; }
+.switch-recent-row { display: flex; align-items: baseline; gap: 8px; padding: 1px 0; background: none; border: 0; color: #edf3fb;
+  text-align: left; font: inherit; cursor: pointer; white-space: nowrap; }
+.switch-recent-row:hover .switch-recent-name { color: #ee8d68; }
+.switch-recent-name { font-weight: 700; }
+.switch-recent-parent { font-size: 11px; color: #a9b6c4; }
+.switch-recent-row.current .switch-recent-name::after { content: " ●"; color: #ee8d68; font-size: 9px; vertical-align: middle; }
+.switch-recent-row.missing { opacity: .45; }
+.switch-back { margin-top: 26px; }
+.switch-opening-line { display: flex; align-items: center; gap: 6px; }
+.switch-opening-line + .switch-muted { margin-top: 6px; }
+.switch-spinner { width: 12px; height: 12px; border: 2px solid #303b4b; border-top-color: #edf3fb; border-radius: 50%; animation: switch-spin .8s linear infinite; }
+@keyframes switch-spin { to { transform: rotate(360deg); } }
+.switch-path::-webkit-calendar-picker-indicator { display: none !important; }
+.switch-recent-parent { overflow: hidden; text-overflow: ellipsis; }

@@ -136,7 +136,8 @@ function renderRunList(task: TaskCardView, actions: TaskPaneActions): HTMLElemen
     }
     if (run.state === "running_elsewhere") buttons.push(createElement("span", { class: "subtle" }, "running in another moon"));
     if (run.canResume) {
-      const resume = createElement("button", { class: "link-button" }, "resume");
+      const resume = createElement("button", { class: "link-button" }, run.state === "running_elsewhere" ? "resume here" : "resume");
+      if (run.state === "running_elsewhere") resume.title = "End it in the other moon and resume it here";
       resume.addEventListener("click", () =>
         api.resumeRun(task.id, run.id).then(({ terminalId }) => {
           actions.refreshBoard();

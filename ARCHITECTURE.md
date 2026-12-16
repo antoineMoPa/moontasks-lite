@@ -23,6 +23,11 @@
   run), `workspace_colors` in `~/.moontasks/settings.json` (other fields kept), and the one Build
   terminal the Project menu types into. Browser side: `src/browser/menu/` (moon's in-window menu
   bar) and `src/browser/project/` (settings pane, workspace color paint).
+  Project › Switch Project… shows moon's launch screen (recent projects from moon's
+  `recent_projects` in settings.json) and sends the window to the other repo's board: the lite
+  server already serving it (asked for its URL over its socket, `board_url`), or one started
+  detached (`--no-open`, log in `~/.moontasks/lite-servers.log`). The old server keeps serving.
+  Each server's token cookie is named after its port, so both stay signed in.
 - **Browser** (`src/browser/`): board, task pane and terminal tabs (`@wterm/dom` + `@wterm/ghostty`).
 - `src/board_types.ts`: the types the server and browser share.
 

@@ -29,6 +29,8 @@ export interface InstanceAskContext {
   editWaits: EditWaits;
   /** Open one more window (or browser tab) on the board. */
   openBoardWindowAgain(): void;
+  /** The board's URL with its token, or "" before the server listens. */
+  describeBoardUrl(): string;
 }
 
 export async function answerInstanceAsk(context: InstanceAskContext, ask: InstanceAsk): Promise<InstanceAnswer> {
@@ -67,6 +69,10 @@ export async function answerInstanceAsk(context: InstanceAskContext, ask: Instan
     case "open_window":
       context.openBoardWindowAgain();
       return { answer: "opened" };
+    case "board_url": {
+      const url = context.describeBoardUrl();
+      return url ? { answer: "board_url", url } : { answer: "refused", reason: "this board is still starting" };
+    }
     case "still_open":
       return context.editWaits.isWaitedTabStillOpen(ask.path, (tabPath) => context.isFileTabOpen(tabPath))
         ? { answer: "still_open" }

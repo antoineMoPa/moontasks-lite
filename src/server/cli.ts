@@ -18,7 +18,8 @@ import { closeAllBoardWindows, openBoardWindow } from "./desktop_shell.js";
 import { handleHttpRequest } from "./http_routes.js";
 import { answerInstanceAsk } from "../wire/instance_asks.js";
 import { askMoonProcess, findLiteServersOfRepo, listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
-import { installLauncher, LAUNCHER_NAME, readLauncherRepo, recordLastServedRepo, uninstallLauncher } from "./launcher_install.js";
+import { installLauncher, isRepoWorthRemembering, LAUNCHER_NAME, listTempDirs, readLauncherRepo, recordLastServedRepo, uninstallLauncher } from "./launcher_install.js";
+import { recordRecentProject } from "../project/project_switch.js";
 import { ensureWireFile } from "../wire/wire_broadcasts.js";
 import { runWireOrAgentCommand } from "../wire/wire_cli_entry.js";
 import { runMcpCommand } from "../mcp/mcp_server.js";
@@ -117,6 +118,14 @@ function findRepoPath(given: string | null): string {
 async function serveBoard(repoPath: string, options: CliOptions): Promise<void> {
   ensureTasksRoot(repoPath);
   recordLastServedRepo(repoPath);
+  // moon's recent projects, which the launch screen of either lists.
+  if (isRepoWorthRemembering(repoPath, process.env, listTempDirs())) {
+    try {
+      recordRecentProject(repoPath);
+    } catch (error) {
+      process.stderr.write(`moontasks-lite: could not add ${repoPath} to the recent projects: ${error instanceof Error ? error.message : String(error)}\n`);
+    }
+  }
   // The wire: agents read messageboard.txt before they post, and its shells find this server
   // by MOON_INSTANCE, as moon's shells find their moon.
   ensureWireFile(repoPath);
@@ -148,6 +157,7 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
     isFileTabOpen: (path) => isFileTabOpen(path),
     editWaits,
     openBoardWindowAgain: () => void openBoardWindow(url, { forceBrowser: options.browser, onShellExit: () => undefined }),
+    describeBoardUrl: () => url,
   }, ask));
   const server = createServer((request, response) => handleHttpRequest(context, request, response));
   const port = await listenOnFreePort(server, options.port ?? DEFAULT_PORT, options.port === null);

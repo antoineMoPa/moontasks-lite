@@ -19,8 +19,10 @@ a { color: var(--accent); }
 .repo-name { color: var(--dim); font-size: 12px; white-space: nowrap; }
 .filter { flex: 1; max-width: 520px; margin-left: auto; background: #0c0e12; border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; font-size: 12.5px; outline: none; }
 .filter:focus { border-color: var(--accent); }
-.work-on-marked { margin-left: auto; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.work-on-marked:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+/* moon's widgets::small_button (theme.rs dark): egui button, control_bg fill, line stroke, 4px corners, 7×3 padding, 20 tall, 11px text.
+   Hovered and pressed: control_active_bg fill, accent stroke, and egui's 1px expansion (drawn outside, so the row does not move). */
+.work-on-marked { margin-left: auto; min-height: 20px; padding: 3px 7px; border: 1px solid #303b4b; border-radius: 4px; background: #121822; color: #edf3fb; font-size: 11px; line-height: 12px; cursor: pointer; white-space: nowrap; }
+.work-on-marked:hover, .work-on-marked:active { background: #202938; border-color: #202938; box-shadow: 0 0 0 1px #ee8d68; }
 .filter-tally { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; margin-left: -4px; white-space: nowrap; }
 
 .layout { flex: 1; display: flex; min-height: 0; }

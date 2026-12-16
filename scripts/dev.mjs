@@ -31,7 +31,7 @@ function copyStaticBrowserFiles() {
   copyFileSync(join(root, "src/browser/index.html"), join(out, "index.html"));
   copyFileSync(join(root, "src/browser/review/review.html"), join(out, "review.html"));
   copyFileSync(join(root, "src/browser/styles.css"), join(out, "styles.css"));
-  for (const icon of ["favicon-32.png", "favicon-128.png"]) copyFileSync(join(root, "src/browser", icon), join(out, icon));
+  for (const icon of ["favicon-32.png", "favicon-128.png", "logo-256.png"]) copyFileSync(join(root, "src/browser", icon), join(out, icon));
 }
 
 function runChild(command, args, env = {}) {

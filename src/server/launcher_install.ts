@@ -49,7 +49,7 @@ export function isRepoWorthRemembering(repoPath: string, env: NodeJS.ProcessEnv,
   return !tempDirs.some((dir) => repoPath === dir || repoPath.startsWith(`${dir}${sep}`));
 }
 
-function listTempDirs(): string[] {
+export function listTempDirs(): string[] {
   const dirs = [tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
   try {
     dirs.push(realpathSync(tmpdir()));

@@ -31,7 +31,9 @@ export type InstanceAsk =
   | { ask: "open_shell"; folder: string }
   | { ask: "pick_file"; folder: string }
   /** lite only (the launcher's second click): open one more window on the board. */
-  | { ask: "open_window" };
+  | { ask: "open_window" }
+  /** lite only (Switch Project…): the URL, with its token, a window opens this board at. */
+  | { ask: "board_url" };
 
 /** moon's `Answer`: tagged by `answer`. */
 export type InstanceAnswer =
@@ -42,7 +44,8 @@ export type InstanceAnswer =
   | { answer: "wired" }
   | { answer: "started"; run: string }
   | { answer: "told" }
-  | { answer: "shown"; text: string };
+  | { answer: "shown"; text: string }
+  | { answer: "board_url"; url: string };
 
 /** `~/.moontasks/instances`, or the directory tests point MOONTASKS_LITE_INSTANCES_DIR at. */
 export function findInstancesDir(): string {

@@ -5,6 +5,7 @@ import { PROJECT_COMMANDS } from "../../board_types.js";
 import { requestShellAtRepo } from "../api_client.js";
 import { openPaletteInMode } from "../command_palette.js";
 import { openProjectSettings } from "../project/project_pane.js";
+import { openSwitchProjectScreen } from "../project/project_switch.js";
 import {
   canTargetRunCommand,
   describeProjectChord,
@@ -42,7 +43,14 @@ function buildProjectEntries(): MenuEntry[] {
     })),
   }));
   if (!targets.length) targets.push({ kind: "note", label: project.fileProblem ? ".moontasks.json does not read" : "no targets yet" });
-  return [...targets, { kind: "separator" }, { kind: "item", label: "Project Settings…", run: openProjectSettings }];
+  // classic's order: Switch Project…, a line, the targets, a line, Project Settings….
+  return [
+    { kind: "item", label: "Switch Project…", run: openSwitchProjectScreen },
+    { kind: "separator" },
+    ...targets,
+    { kind: "separator" },
+    { kind: "item", label: "Project Settings…", run: openProjectSettings },
+  ];
 }
 
 export function createAppMenuBar(actions: AppMenuActions): HTMLElement {

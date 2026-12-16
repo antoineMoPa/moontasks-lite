@@ -26,6 +26,7 @@ function createAskContext(repo: string, pages: number, opened: Array<[string, nu
     isFileTabOpen: (path) => openTabs.has(path),
     editWaits,
     openBoardWindowAgain: () => undefined,
+    describeBoardUrl: () => "http://127.0.0.1:4790/?t=x",
     repoPath: repo,
     runs: null as unknown as AgentRuns,
     ptys: null as unknown as PtyRegistry,

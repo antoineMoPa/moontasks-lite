@@ -434,6 +434,18 @@ export interface BuildTarget {
 }
 
 /** The Project menu and the Project Settings pane: the repo's targets and this window's color. */
+/** A row of the launch screen's recent projects (moon's `recent_projects`). */
+export interface RecentProject {
+  path: string;
+  /** The project's own folder name, and the folder it sits in. */
+  name: string;
+  parent: string;
+  /** The repo this board serves. */
+  current: boolean;
+  /** The folder is gone. */
+  missing: boolean;
+}
+
 export interface ProjectSettingsView {
   targets: BuildTarget[];
   workspaceColor: WorkspaceColor;

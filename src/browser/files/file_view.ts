@@ -9,7 +9,7 @@
 import { createElement, showError } from "../dom_helpers.js";
 import { isEncryptedName, isJsonName, isMarkdownName, readFileName } from "../../files/file_names.js";
 import { CodeEditor } from "./code_editor.js";
-import { findWorkLogInsertion, NOW_MARKER } from "../../files/work_log_entry.js";
+import { findWorkLogInsertion, NOW_MARKER, WORK_LOG_REPO_PATH } from "../../files/work_log_entry.js";
 import { filesApi, type FileKind, type FileRead } from "./files_api.js";
 import { FileTreeView, sharedFileTree } from "./file_tree.js";
 import { fillJsonTree } from "./json_tree.js";
@@ -64,6 +64,8 @@ export class FileView {
   /** The text the rendered page was last made from, so it is made again only when it changed. */
   private pageRenderedFrom: string | null = null;
   private readonly tree: FileTreeView;
+  /** The work log's tab keeps its own [files] switch, off at first; null: the shared one. */
+  private ownTreeShown: boolean | null;
   private readonly unsubscribeHeader: () => void;
   private readonly header: HTMLElement;
   private readonly errorLine: HTMLElement;
@@ -96,13 +98,36 @@ export class FileView {
       this.askSlot,
       createElement("div", { class: "file-content" }, this.statusHost, this.editorHost, this.pageHost, this.jsonHost, this.pictureHost),
     );
-    this.tree = new FileTreeView(path, { openFileFromTree: (target) => host.openFileInTab(target) }, () => this.element.getBoundingClientRect().width);
+    this.ownTreeShown = path === WORK_LOG_REPO_PATH ? false : null;
+    this.tree = new FileTreeView(
+      path,
+      { openFileFromTree: (target) => host.openFileInTab(target) },
+      () => this.element.getBoundingClientRect().width,
+      () => this.isFileTreeShown(),
+    );
     this.element = createElement("div", { class: "file-tab" }, this.tree.element, body);
     this.listenForFileKeys();
     // [files] on any tab shows or hides the tree on every tab: their headers follow.
     this.unsubscribeHeader = sharedFileTree.subscribeRedraw(() => this.drawFileHeader());
     this.drawFileView();
     void this.loadFileFromDisk();
+  }
+
+  private isFileTreeShown(): boolean {
+    return this.ownTreeShown ?? sharedFileTree.shown;
+  }
+
+  /** [files] / [hide files]: on the work log's tab, only that tab; elsewhere, every file tab. */
+  private toggleFileTree(): void {
+    if (this.ownTreeShown !== null) {
+      this.ownTreeShown = !this.ownTreeShown;
+      this.tree.drawFileTree();
+      this.drawFileHeader();
+      return;
+    }
+    sharedFileTree.shown = !sharedFileTree.shown;
+    sharedFileTree.saveTreeState();
+    sharedFileTree.redrawAllTrees();
   }
 
   readTabTitle(): string {
@@ -413,17 +438,15 @@ export class FileView {
   private drawFileHeader(): void {
     const loaded = this.saved !== null;
     const dirty = this.isDirty();
+    const treeShown = this.isFileTreeShown();
+    const where = this.ownTreeShown === null ? "on every file tab" : "on this tab";
     const left = createElement(
       "div",
       { class: "file-header-left" },
       createQuietButton(
-        sharedFileTree.shown ? "[hide files]" : "[files]",
-        sharedFileTree.shown ? "Put the tree of the repo's files away, on every file tab" : "Show the repo's files in a tree beside the text, on every file tab",
-        () => {
-          sharedFileTree.shown = !sharedFileTree.shown;
-          sharedFileTree.saveTreeState();
-          sharedFileTree.redrawAllTrees();
-        },
+        treeShown ? "[hide files]" : "[files]",
+        treeShown ? `Put the tree of the repo's files away, ${where}` : `Show the repo's files in a tree beside the text, ${where}`,
+        () => this.toggleFileTree(),
       ),
       createElement("strong", { class: "file-path", title: this.absolutePath }, this.path),
     );

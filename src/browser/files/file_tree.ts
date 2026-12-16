@@ -243,7 +243,13 @@ export class FileTreeView {
   private readonly arrows: HTMLElement;
   private readonly unsubscribe: () => void;
 
-  constructor(private currentPath: string, private readonly host: FileTreeHost, private readonly readPaneWidth: () => number) {
+  constructor(
+    private currentPath: string,
+    private readonly host: FileTreeHost,
+    private readonly readPaneWidth: () => number,
+    /** Whether this tab shows its tree: the shared [files] switch, unless the tab keeps its own. */
+    private readonly isTreeShown: () => boolean = () => sharedFileTree.shown,
+  ) {
     this.filterInput = createElement("input", { class: "file-tree-filter", placeholder: "filter…", spellcheck: "false" });
     this.filterInput.addEventListener("input", () => {
       sharedFileTree.filter = this.filterInput.value;
@@ -309,8 +315,9 @@ export class FileTreeView {
   }
 
   drawFileTree(): void {
-    this.element.classList.toggle("hidden", !sharedFileTree.shown);
-    if (!sharedFileTree.shown) return;
+    const shown = this.isTreeShown();
+    this.element.classList.toggle("hidden", !shown);
+    if (!shown) return;
     this.element.style.width = `${clampTreeWidth(sharedFileTree.width, this.readPaneWidth())}px`;
     if (this.filterInput.value !== sharedFileTree.filter) this.filterInput.value = sharedFileTree.filter;
     this.drawHistoryArrows();

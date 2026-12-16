@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "com.moontasks.lite",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/bootstrap/",

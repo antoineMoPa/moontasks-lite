@@ -1,0 +1,27 @@
+/* moon's project pane (src/native/project_pane.rs): 12×10 margin, SMALL_SIZE 11px labels,
+   a 130px target list, a line, then 420px boxes; 22px swatches with a 2px accent border on the pick. */
+.project-pane { height: 100%; overflow: auto; padding: 10px 12px; background: var(--fr-frame-fill); color: #edf3fb; font-size: 13px; }
+.project-title { color: #a9b6c4; font-size: 11px; }
+.project-divider { height: 1px; margin: 4px 0 8px; background: #303b4b; }
+.project-heading { font-size: 11px; font-weight: 650; margin: 0 0 4px; }
+.project-problem { margin-bottom: 10px; color: #ff8d83; font-size: 11px; }
+.project-targets { display: flex; gap: 16px; margin-bottom: 16px; }
+.project-target-list { flex: 0 0 130px; display: flex; flex-direction: column; gap: 1px; padding-right: 8px; border-right: 1px solid #303b4b; }
+.project-target { text-align: left; padding: 1px 6px; border-radius: 3px; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-target:hover { background: #212834; }
+.project-target.selected { background: #202938; color: #ee8d68; }
+.project-target.add { color: #a9b6c4; }
+.project-boxes { flex: 0 1 420px; min-width: 0; display: flex; flex-direction: column; }
+.project-label { font-size: 11px; font-weight: 650; margin: 8px 0 3px; }
+.project-label:first-child { margin-top: 0; }
+.project-box { width: 100%; background: #0d121a; border: 1px solid #303b4b; border-radius: 4px; padding: 3px 6px; font: 12px ui-monospace, Menlo, monospace; outline: none; }
+.project-box:focus { border-color: #ee8d68; }
+.project-box::placeholder { color: #a9b6c4; opacity: .6; font-family: -apple-system, system-ui, sans-serif; }
+.project-note { margin-top: 4px; color: #a9b6c4; font-size: 11px; }
+.project-note.warn { color: #e7bd58; }
+.project-remove { align-self: flex-start; margin-top: 10px; padding: 1px 8px; border: 1px solid #303b4b; border-radius: 3px; font-size: 11px; color: #a9b6c4; }
+.project-remove:hover { color: #ff8d83; border-color: #ff8d83; }
+.project-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.project-swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid #303b4b; }
+.project-swatch:hover { border-color: #edf3fb; }
+.project-swatch.current { border: 2px solid #ee8d68; }

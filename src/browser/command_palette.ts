@@ -91,7 +91,15 @@ let closeOpenPalette: ClosePalette | null = null;
 /** Whether the searches read the files .gitignore leaves out. Kept while the page is open. */
 let includeIgnored = false;
 
+let installedContext: PaletteContext | null = null;
+
+/** Opens the palette in `mode`, as its chords do: what the menu bar's items call. */
+export function openPaletteInMode(mode: PaletteMode): void {
+  if (installedContext) openCommandPalette(installedContext, mode);
+}
+
 export function installCommandPalette(context: PaletteContext): void {
+  installedContext = context;
   const isMac = navigator.platform.toLowerCase().includes("mac");
   // Captured before the terminal or the browser sees it: ⌘P is not printing here.
   window.addEventListener(

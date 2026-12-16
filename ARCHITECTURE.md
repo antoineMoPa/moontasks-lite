@@ -19,6 +19,10 @@
   tools reach agents through the wire's `agent` functions (instance sockets).
 - **Wire** (`src/wire/`): moon's wire. `messageboard.txt` posts, handles, `wire` and `agent`
   commands, the instance socket, told lines. Browser side in `src/browser/wire/`.
+- **Project** (`src/project/`): moon's project settings. `<repo>/.moontasks.json` targets (build,
+  run), `workspace_colors` in `~/.moontasks/settings.json` (other fields kept), and the one Build
+  terminal the Project menu types into. Browser side: `src/browser/menu/` (moon's in-window menu
+  bar) and `src/browser/project/` (settings pane, workspace color paint).
 - **Browser** (`src/browser/`): board, task pane and terminal tabs (`@wterm/dom` + `@wterm/ghostty`).
 - `src/board_types.ts`: the types the server and browser share.
 

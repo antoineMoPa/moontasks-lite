@@ -37,6 +37,7 @@ import { answerFileRequest } from "./file_routes.js";
 import { buildReviewRoutes, type ApiHandler, type JsonBody } from "./review_routes.js";
 import { buildCommitRoutes } from "./commit_routes.js";
 import { buildPaletteRoutes } from "./palette_routes.js";
+import { buildProjectRoutes } from "../project/project_routes.js";
 import { findRepoFiles, resolveRepoFilePath, searchRepoContents } from "../repo/repo_search.js";
 import { DONE_COLUMN_ID, readBoardSnapshot } from "./board_snapshot.js";
 import { isColumnSort } from "../store/column_sort.js";
@@ -203,6 +204,7 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[st
     ...buildReviewRoutes(repoPath, runs),
     ...buildCommitRoutes(repoPath, ptys),
     ...buildPaletteRoutes(repoPath),
+    ...buildProjectRoutes(repoPath, runs, ptys),
     ...buildHookRoutes(repoPath, hooks),
     ...buildWireRoutes(repoPath, ptys),
     ["GET", /^\/api\/repo\/files$/, (_, __, url) => ({ files: findRepoFiles(repoPath, url.searchParams.get("q") ?? "", 50, url.searchParams.has("ignored")) })],

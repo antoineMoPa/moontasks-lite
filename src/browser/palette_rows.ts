@@ -1,6 +1,9 @@
 // The palette's rows, as moon lists them: commands, the quick task made of what is typed,
 // then the files and the lines the searches found, each section under its header.
 
+import { PROJECT_COMMANDS } from "../board_types.js";
+import { openProjectSettings } from "./project/project_pane.js";
+import { canTargetRunCommand, describeProjectCommand, readProject, runProjectCommand } from "./project/project_state.js";
 import type { BoardView, HistoryThing, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl } from "./api_client.js";
 import { openRepoReviewPane, openReviewPane, openSubmoduleReview, openSubmodulesPane, readKnownSubmodules } from "./review_pane.js";
@@ -117,6 +120,14 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
   rows.push(command("OpenPane(Review)", "review", `Open the ${repoName} review`, () => openRepoReviewPane(".", "review")));
   rows.push(command("FocusFilter", "filter", "Filter the board's cards", context.focusFilter));
   rows.push(command("AddColumn", "add column", "Add a column at the right end of the board", context.showNewColumnInput));
+  for (const target of readProject().targets) {
+    for (const which of PROJECT_COMMANDS.filter((candidate) => canTargetRunCommand(target, candidate))) {
+      const label = describeProjectCommand(which).toLowerCase();
+      rows.push(command(`RunProject(${target.name}, ${which})`, `${label} ${target.name}`, `Run ${target.name}'s ${label} command in the Build terminal`,
+        () => runProjectCommand(target.name, which)));
+    }
+  }
+  rows.push(command("OpenProject", "project settings", "Set the targets the Project menu builds and runs, and this window's color", openProjectSettings));
   rows.push(command("OpenWire", "wire", "Open what the board's agents have posted to each other", openWireTab));
   rows.push(command("OpenPane(Submodules)", "submodules", "Open the submodules of this repo, and the reviews of the changed ones", openSubmodulesPane));
   // Changed submodules are further reviews the user can open beside this one.

@@ -1,6 +1,6 @@
 // Typed calls to the server's /api/. The token travels as a same-site cookie.
 
-import type { BoardColumn, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun } from "../board_types.js";
+import type { BoardColumn, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun, BuildTarget, ProjectCommand, ProjectSettingsView, WorkspaceColor } from "../board_types.js";
 
 async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -29,6 +29,11 @@ export const api = {
   writeNotes: (taskId: string, notes: string) => requestJson("PUT", `${taskPath(taskId)}/notes`, { notes }),
   startRun: (taskId: string, agent: StartableAgent, prompt?: string) =>
     requestJson<StartedRun>("POST", `${taskPath(taskId)}/runs`, { agent, prompt }),
+  fetchProject: () => requestJson<ProjectSettingsView>("GET", "/api/project"),
+  saveProjectTargets: (targets: BuildTarget[]) => requestJson<ProjectSettingsView>("PUT", "/api/project/targets", { targets }),
+  setWorkspaceColor: (color: WorkspaceColor) => requestJson<ProjectSettingsView>("PUT", "/api/project/color", { color }),
+  runProjectCommand: (target: string, which: ProjectCommand) =>
+    requestJson<{ terminalId: string }>("POST", "/api/project/run", { target, which }),
   startRepoShell: (repo = ".") => requestJson<{ terminalId: string }>("POST", "/api/shells", { repo }),
   resumeRun: (taskId: string, runId: string) =>
     requestJson<StartedRun>("POST", `${taskPath(taskId)}/runs/${encodeURIComponent(runId)}/resume`),

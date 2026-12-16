@@ -410,3 +410,26 @@ export interface CommitPanelData {
   /** The repo's last run, kept so a reloaded page finds its terminal again. */
   run: CommitRunView | null;
 }
+
+/** A color a moon window is marked with, so one instance tells from another (moon's WorkspaceColor). */
+export const WORKSPACE_COLORS = ["plain", "ember", "amber", "moss", "teal", "ocean", "indigo", "plum", "rose"] as const;
+export type WorkspaceColor = (typeof WORKSPACE_COLORS)[number];
+
+/** What the Project menu runs of a target: moon's ProjectCommand. */
+export const PROJECT_COMMANDS = ["build", "run", "build-and-run"] as const;
+export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
+
+/** One thing a project builds and runs, as `<repo>/.moontasks.json` lists it. */
+export interface BuildTarget {
+  name: string;
+  build?: string;
+  run?: string;
+}
+
+/** The Project menu and the Project Settings pane: the repo's targets and this window's color. */
+export interface ProjectSettingsView {
+  targets: BuildTarget[];
+  workspaceColor: WorkspaceColor;
+  /** Why `.moontasks.json` was not read, when it is there but is not moon's format. */
+  fileProblem: string | null;
+}

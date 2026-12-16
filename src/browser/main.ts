@@ -19,6 +19,9 @@ import { installWebPanes } from "./web_pane.js";
 import { installReviewPanes } from "./review_pane.js";
 import { installWireTab } from "./wire/wire_tab.js";
 import { installDesktopWindow } from "./desktop_window.js";
+import { createAppMenuBar } from "./menu/app_menus.js";
+import { installProjectPane } from "./project/project_pane.js";
+import { installProjectState, OPEN_BUILD_TERMINAL_EVENT } from "./project/project_state.js";
 
 type Tab =
   | { key: string; kind: "task"; taskId: string; pane: TaskPane; frameId: Id }
@@ -116,8 +119,8 @@ async function refreshBoard(): Promise<void> {
     showError(error);
     return;
   }
-  // The brand already says moontasks: name the repo only when it is another one.
-  repoName.textContent = board.repoName === "moontasks" ? "" : board.repoName;
+  repoName.textContent = board.repoName;
+  repoName.title = board.repoPath;
   document.title = `${board.repoName} · moontasks`;
   renderBoardView(boardElement, board, viewState, actions);
   let retitled = false;
@@ -246,6 +249,27 @@ function openRepoShellTab(frame: Id, repo = "."): void {
   }, showError);
 }
 
+/** moon's Build terminal: the one shell the Project menu types every build and run into. */
+document.addEventListener(OPEN_BUILD_TERMINAL_EVENT, (event) => {
+  const { terminalId } = (event as CustomEvent<{ terminalId: string }>).detail;
+  const key = `shell:${terminalId}`;
+  const open = tabs.find((tab) => tab.key === key);
+  if (open && layout.panes.has(open.frameId)) return frames.focusFramePane(open.frameId);
+  const terminal = createTerminalTab(terminalId, () => undefined);
+  const frameId = openSidePane({
+    title: "Build terminal",
+    element: terminal.element,
+    closable: true,
+    hover: "the shell the Project menu builds and runs in (closing the tab keeps it running)",
+    setPaneVisible: (visible) => terminal.setTerminalVisible(visible),
+    onPaneClosed: () => {
+      terminal.disposeTerminal();
+      forgetTab(key);
+    },
+  });
+  tabs.push({ key, kind: "shell", terminalId, terminal, frameId });
+});
+
 function startRunInTab(task: TaskRef, agent: StartableAgent): void {
   api.startRun(task.id, agent).then(async ({ runId, terminalId }) => {
     await refreshBoard();
@@ -353,5 +377,12 @@ installWebPanes({ layout, frames, openSidePane });
 installReviewPanes({ layout, frames, openSidePane });
 installWireTab({ layout, frames, openSidePane });
 installDesktopWindow();
+installProjectState();
+installProjectPane({ layout, frames, openSidePane });
+document.getElementById("menu-bar-slot")!.replaceWith(createAppMenuBar({
+  focusFilter: () => filterInput.focus(),
+  closeActiveTab: () => frames.closeActiveFrameTab(),
+  startNewTask: () => document.querySelector<HTMLElement>(".add-card")?.click(),
+}));
 void refreshBoard();
 listenForBoardEvents();

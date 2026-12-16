@@ -10,8 +10,12 @@ import { createElement, showError } from "../dom_helpers.js";
 import { drawReviewMinimap } from "./review_minimap.js";
 import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
+import { paintReviewWorkspaceColor } from "../project/workspace_paint.js";
 import { runWhenPointerIsUp } from "../pointer_hold.js";
 import { describeTarget, renderDiffView, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
+
+// The review wears its window's workspace color, as everything in a moon window does.
+api.fetchProject().then((project) => paintReviewWorkspaceColor(project.workspaceColor), () => undefined);
 
 const params = new URLSearchParams(location.search);
 const taskId = params.get("task");

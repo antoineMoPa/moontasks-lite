@@ -6,6 +6,7 @@ import { GhosttyCore } from "@wterm/ghostty";
 import type { TerminalClientMessage, TerminalServerMessage } from "../board_types.js";
 import { openSocket } from "./api_client.js";
 import { createElement } from "./dom_helpers.js";
+import { installShellEditingChords } from "./terminal_chords.js";
 import { installTerminalLinks } from "./terminal_links.js";
 import { openTerminalLink } from "./web_pane.js";
 
@@ -77,9 +78,14 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
     terminal = created;
     const stopSelectionClearing = clearSelectionOnEscapeOrClick(created);
     const stopLinks = installTerminalLinks(element, created, openTerminalLink);
+    const stopChords = installShellEditingChords(created, (data) => {
+      scrollTerminalToBottom(created.element);
+      send({ type: "input", data });
+    });
     stopClearingSelection = () => {
       stopSelectionClearing();
       stopLinks();
+      stopChords();
     };
     for (const chunk of pendingOutput.splice(0)) created.write(chunk);
     sendTerminalSize(created.cols, created.rows);

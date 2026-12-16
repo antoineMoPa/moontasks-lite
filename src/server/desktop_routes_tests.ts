@@ -7,6 +7,11 @@ test("a page of this board opens in a window, by path and without its token", ()
   assert.deepEqual(chooseDesktopTarget("http://localhost:4790/", 4790), { kind: "window", next: "/" });
 });
 
+test("a web pane's page goes to the system browser, signature kept", () => {
+  const page = "http://127.0.0.1:4790/web-page/abc.sig/mockup.html";
+  assert.deepEqual(chooseDesktopTarget(page, 4790), { kind: "browser", url: page });
+});
+
 test("other sites, other local ports and mail go to the system browser", () => {
   assert.deepEqual(chooseDesktopTarget("https://example.com/a", 4790), { kind: "browser", url: "https://example.com/a" });
   assert.deepEqual(chooseDesktopTarget("http://127.0.0.1:3000/", 4790), { kind: "browser", url: "http://127.0.0.1:3000/" });

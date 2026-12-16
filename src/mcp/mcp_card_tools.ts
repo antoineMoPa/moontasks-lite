@@ -138,7 +138,8 @@ export function readTask(board: McpBoard, task: string | undefined): string {
 }
 
 /** Make a card and say its handle and its folder, which is what an agent works from. */
-export function createTask(board: McpBoard, created: CreatedTask): string {
+/** Make the card; what is said back, and its id for what is done to it next. */
+export function createTask(board: McpBoard, created: CreatedTask): { taskId: string; said: string } {
   const title = created.title.trim();
   if (!title) throw new UserError("a task needs a title");
   const columns = readBoardConfig(board.repoPath).columns;
@@ -151,7 +152,7 @@ export function createTask(board: McpBoard, created: CreatedTask): string {
   if (created.tags?.length) setTaskTags(board.repoPath, taskId, created.tags);
   if (created.notes) writeTaskNotes(board.repoPath, taskId, created.notes);
   const handle = describeHandleOf(taskId, board.listTaskFolders());
-  return `made ${HANDLE_MARK}${handle} in ${column.label}\nfolder: ${findTaskDir(board.repoPath, taskId)}\n`;
+  return { taskId, said: `made ${HANDLE_MARK}${handle} in ${column.label}\nfolder: ${findTaskDir(board.repoPath, taskId)}\n` };
 }
 
 /** Change what a call asked to have changed, and say each thing done. The move comes last. */

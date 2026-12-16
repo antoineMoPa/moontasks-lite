@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import open from "open";
 import { readNeutralinoAuth, watchWindowClose } from "./desktop_close.js";
 import { openBoardWindow } from "./desktop_shell.js";
+import { WEB_PAGE_PREFIX } from "./web_page_routes.js";
 
 export interface DesktopContext {
   token: string;
@@ -14,7 +15,11 @@ export interface DesktopContext {
 
 export type DesktopTarget = { kind: "window"; next: string } | { kind: "browser"; url: string };
 
-/** A page of this server opens in a window (by path); http, https and mailto go to the browser. */
+/**
+ * A page of this server opens in a window (by path), except a web pane's page (`/web-page/...`),
+ * which its signature opens without the board's token: [open in browser] means the browser.
+ * http, https and mailto go to the browser.
+ */
 export function chooseDesktopTarget(raw: string, port: number): DesktopTarget | null {
   let url: URL;
   try {
@@ -23,6 +28,7 @@ export function chooseDesktopTarget(raw: string, port: number): DesktopTarget | 
     return null;
   }
   const local = url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && url.port === String(port);
+  if (local && url.pathname.startsWith(WEB_PAGE_PREFIX)) return { kind: "browser", url: url.href };
   if (local) {
     url.searchParams.delete("t");
     return { kind: "window", next: `${url.pathname}${url.search}${url.hash}` };

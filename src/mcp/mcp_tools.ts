@@ -64,13 +64,15 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: "task_create",
-    description: "Make a card, at the top of the first column unless a column is named. Returns its handle and folder.",
+    description:
+      "Make a card, at the top of the first column unless a column is named. Returns its handle and folder. With `start`, an agent starts working on it at once, its title and notes sent as its first message.",
     inputSchema: describeObject({
       title: STRING,
       column: { type: "string", description: "The column it is made in, by the name the board shows. The first column when left out." },
       tags: describeTagsProperty("What the card is marked with."),
       notes: { type: "string", description: "Its notes, as markdown." },
       appears_on: { type: "string", description: "A day, `2026-11-02`: the board leaves the card out until then." },
+      start: { type: "string", enum: [...STARTABLE_AGENT_NAMES], description: "An agent to start working on it now. Left out, the card waits for somebody to start it." },
     }, ["title"]),
   },
   {
@@ -109,8 +111,13 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: "agent_start",
-    description: "Start an agent on a task, in the moon window or moontasks-lite server open on this repo.",
-    inputSchema: describeObject({ task: TASK, agent: { type: "string", enum: [...STARTABLE_AGENT_NAMES] } }, ["agent"]),
+    description:
+      "Start an agent on a task, in the moon window or moontasks-lite server open on this repo. It is sent its first message, so it starts working: `prompt`, or the card's title and notes. Nothing is left to type or send.",
+    inputSchema: describeObject({
+      task: TASK,
+      agent: { type: "string", enum: [...STARTABLE_AGENT_NAMES] },
+      prompt: { type: "string", description: "Its first message, instead of the card's title and notes." },
+    }, ["agent"]),
   },
   {
     name: "agent_view",
@@ -140,8 +147,13 @@ export async function callTool(board: McpBoard, tool: ToolDefinition, args: unkn
       return listTasks(board, given as ListedTasks);
     case "task_read":
       return readTask(board, task);
-    case "task_create":
-      return createTask(board, given as unknown as CreatedTask);
+    case "task_create": {
+      const created = given as unknown as CreatedTask & { start?: string };
+      const agent = created.start === undefined ? null : requireAgentNamed(created.start);
+      const made = createTask(board, created);
+      if (!agent) return made.said;
+      return made.said + (await board.agents.startAgentOnTask(made.taskId, agent));
+    }
     case "task_update":
       return updateTask(board, given as UpdatedTask);
     case "wire_read":
@@ -152,7 +164,7 @@ export async function callTool(board: McpBoard, tool: ToolDefinition, args: unkn
       return board.agents.listRunningAgents();
     case "agent_start": {
       const agent = requireAgentNamed(given.agent as string);
-      return board.agents.startAgentOnTask(board.resolveTaskNamed(task).id, agent);
+      return board.agents.startAgentOnTask(board.resolveTaskNamed(task).id, agent, (given.prompt as string | undefined)?.trim() || undefined);
     }
     case "agent_view":
       return board.agents.viewAgentOfTask(board.resolveTaskNamed(task).id, (given.lines as number | undefined) ?? null);

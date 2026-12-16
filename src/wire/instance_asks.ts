@@ -55,8 +55,10 @@ export async function answerInstanceAsk(context: InstanceAskContext, ask: Instan
         throw new Error(`this moontasks-lite serves the board of ${context.repoPath}, not ${ask.repo_path}`);
       }
       if (ask.agent !== "claude" && ask.agent !== "codex") throw new Error(`moontasks-lite starts claude and codex, not ${ask.agent}`);
-      const { terminalId } = context.runs.startRunOnTask(ask.task_id, ask.agent);
-      return { answer: "started", run: context.runs.describeTerminalName(ask.task_id, terminalId) };
+      const prompt = ask.prompt?.trim() || undefined;
+      const { terminalId } = context.runs.startRunOnTask(ask.task_id, ask.agent, prompt);
+      const run = context.runs.describeTerminalName(ask.task_id, terminalId);
+      return prompt ? { answer: "started", run, prompted: true } : { answer: "started", run };
     }
     case "open_file": {
       const path = describeTabPathToOpen(context.repoPath, ask.path);

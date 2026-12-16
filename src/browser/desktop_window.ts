@@ -14,8 +14,10 @@ export function installDesktopWindow(): void {
     if (url) askServerToOpen(new URL(String(url), location.href).href);
     return null;
   };
-  // Bubble phase: lite's own link handlers (review tabs, web panes) run first and keep theirs.
-  document.addEventListener("click", routeLinkClick);
+  // A card's links stop the click's propagation (it would open the task's pane), so the router
+  // listens on the link itself: added now, it runs after lite's own handlers (review tabs, web
+  // panes), which keep theirs by preventing the default.
+  document.addEventListener("click", attachLinkRouterToClickedLink, true);
   window.addEventListener("keydown", (event) => {
     if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === "KeyN") {
       event.preventDefault();
@@ -25,11 +27,14 @@ export function installDesktopWindow(): void {
   }, true);
 }
 
-/** A link that would leave this page's window: a new tab, or another site. */
-function routeLinkClick(event: MouseEvent): void {
-  if (event.defaultPrevented || event.button !== 0) return;
+function attachLinkRouterToClickedLink(event: MouseEvent): void {
   const link = (event.target as Element | null)?.closest?.("a[href]");
-  if (!(link instanceof HTMLAnchorElement)) return;
+  if (link instanceof HTMLAnchorElement) link.addEventListener("click", (linkEvent) => routeLinkClick(linkEvent, link), { once: true });
+}
+
+/** A link that would leave this page's window: a new tab, or another site. */
+function routeLinkClick(event: MouseEvent, link: HTMLAnchorElement): void {
+  if (event.defaultPrevented || event.button !== 0) return;
   const url = new URL(link.href, location.href);
   const leaves = link.target === "_blank" || event.metaKey || url.origin !== location.origin;
   if (!leaves || url.protocol === "javascript:") return;

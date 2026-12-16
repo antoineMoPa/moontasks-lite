@@ -40,12 +40,12 @@ task with a folder of its own. This server's tools read and change it.
 | --- | --- | --- |
 | See the board | \`tasks_list\` | \`column\`, \`tag\`, \`matching\` (title text), \`limit\` (50 a column) |
 | Read one task whole | \`task_read\` | \`task\` |
-| Make a card | \`task_create\` | \`title\`, then \`column\`, \`tags\`, \`notes\`, \`appears_on\` (\`2026-11-02\`) |
+| Make a card | \`task_create\` | \`title\`, then \`column\`, \`tags\`, \`notes\`, \`appears_on\` (\`2026-11-02\`), \`start\` (an agent to start on it now) |
 | Change a card | \`task_update\` | \`task\`, then any of \`title\`, \`column\`, \`tags\`, \`add_tags\`, \`remove_tags\`, \`notes\`, \`append_notes\`, \`tracker_url\` |
 | Read the wire | \`wire_read\` | \`lines\` (20) |
 | Post on the wire | \`wire_post\` | \`line\` - start it with \`@handle\` to reach one task's agents |
 | Who is running | \`agents_list\` | - |
-| Start an agent | \`agent_start\` | \`task\`, \`agent\` (\`claude\`, \`codex\`; a moon window also starts \`pi\`, \`minerve\`, \`opencode\`) |
+| Start an agent | \`agent_start\` | \`task\`, \`agent\` (\`claude\`, \`codex\`; a moon window also starts \`pi\`, \`minerve\`, \`opencode\`), \`prompt\` (its first message) |
 | See an agent | \`agent_view\` | \`task\`, \`lines\` (its last n lines rather than its screen) |
 | Message an agent | \`agent_tell\` | \`task\`, \`line\` |
 
@@ -55,7 +55,9 @@ task with a folder of its own. This server's tools read and change it.
   \`column: "DONE"\`, or search it with \`tag\` or \`matching\`.
 - \`wire_post\` needs a sender, so it works only from a task's shell. \`wire_read\` works anywhere.
 - \`agent_start\` needs a moontasks-lite server or a moon window open on the repo, and starts a
-  real, paid agent: do it when asked, not to explore.
+  real, paid agent: do it when asked, not to explore. It sends the agent its first message
+  (\`prompt\`, or the card's title and notes), so the agent is working when the call returns:
+  do not \`agent_tell\` it the same brief again.
 - \`agent_tell\` types into another agent's input. One line, and say who you are.
 - Before changing code on a shared board: \`wire_read\`, then \`wire_post\` the areas you will
   touch, and post again when done.
@@ -72,8 +74,8 @@ task with a folder of its own. This server's tools read and change it.
 - **Progress**: \`task_update\` with \`append_notes\`.
 - **Finishing**: write a review file per PR (see \`.moontasks/llms/request_review.md\`),
   \`wire_post\` that it is done, and move the card only if asked to.
-- **Delegating**: \`task_create\`, \`agent_start\`, \`agent_tell\` the brief, then \`agent_view\`
-  with \`lines\` to check on it.
+- **Delegating**: \`task_create\` with the brief as \`notes\` and \`start: "claude"\`, then
+  \`agent_view\` with \`lines\` to check on it.
 `;
 
 interface Skill {

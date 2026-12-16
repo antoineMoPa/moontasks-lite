@@ -12,7 +12,8 @@ export const STARTABLE_AGENT_NAMES = ["claude", "codex", "opencode", "pi", "mine
 
 export interface AgentDirectory {
   listRunningAgents(): Promise<string>;
-  startAgentOnTask(taskId: string, agent: string): Promise<string>;
+  /** Start it working: `prompt`, or the card's title and notes, is its first message, sent. */
+  startAgentOnTask(taskId: string, agent: string, prompt?: string): Promise<string>;
   viewAgentOfTask(taskId: string, lines: number | null): Promise<string>;
   tellAgentOfTask(taskId: string, line: string): Promise<string>;
 }
@@ -25,8 +26,8 @@ export class CliAgentDirectory implements AgentDirectory {
     return runAgentCommand({ kind: "list" }, this.repoPath);
   }
 
-  startAgentOnTask(taskId: string, agent: string): Promise<string> {
-    return runAgentCommand({ kind: "start", task: taskId, agent }, this.repoPath);
+  startAgentOnTask(taskId: string, agent: string, prompt?: string): Promise<string> {
+    return runAgentCommand({ kind: "start", task: taskId, agent, ...(prompt ? { prompt } : {}) }, this.repoPath);
   }
 
   viewAgentOfTask(taskId: string, lines: number | null): Promise<string> {

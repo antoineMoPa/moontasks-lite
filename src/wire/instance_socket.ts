@@ -27,7 +27,8 @@ export type InstanceAsk =
   | { ask: "wire"; terminal_id: string; sender: string; recipient: string; message: string }
   | { ask: "tell"; terminal_id: string; line: string }
   | { ask: "shown"; terminal_id: string; wanted: ShownWanted }
-  | { ask: "start_agent"; repo_path: string; task_id: string; agent: string }
+  /** `prompt` is lite's own: the agent's first message, sent. moon ignores it and types the title. */
+  | { ask: "start_agent"; repo_path: string; task_id: string; agent: string; prompt?: string }
   | { ask: "open_file"; path: string; line: number | null; wait?: boolean }
   | { ask: "still_open"; path: string }
   | { ask: "open_shell"; folder: string }
@@ -44,7 +45,8 @@ export type InstanceAnswer =
   | { answer: "still_open" }
   | { answer: "closed" }
   | { answer: "wired" }
-  | { answer: "started"; run: string }
+  /** `prompted` is lite's own: the start's prompt went in as the agent's first message. */
+  | { answer: "started"; run: string; prompted?: boolean }
   | { answer: "told" }
   | { answer: "shown"; text: string }
   | { answer: "board_url"; url: string };
@@ -128,10 +130,17 @@ export async function askShown(pid: number, terminalId: string, wanted: ShownWan
   return answer.text;
 }
 
-export async function askToStartAgent(pid: number, repoPath: string, taskId: string, agent: string): Promise<string> {
-  const answer = await askAboutAnAgent(pid, { ask: "start_agent", repo_path: repoPath, task_id: taskId, agent });
+export interface StartedAgent {
+  run: string;
+  /** Whether the prompt went in as its first message (a lite server), or was left unsent (moon). */
+  prompted: boolean;
+}
+
+export async function askToStartAgent(pid: number, repoPath: string, taskId: string, agent: string, prompt?: string): Promise<StartedAgent> {
+  const ask: InstanceAsk = { ask: "start_agent", repo_path: repoPath, task_id: taskId, agent, ...(prompt ? { prompt } : {}) };
+  const answer = await askAboutAnAgent(pid, ask);
   if (answer.answer !== "started") throw new Error(`the moon answered a start with ${JSON.stringify(answer)}`);
-  return answer.run;
+  return { run: answer.run, prompted: answer.prompted === true };
 }
 
 export function describeError(error: unknown): string {

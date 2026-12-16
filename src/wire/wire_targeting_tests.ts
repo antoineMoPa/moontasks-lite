@@ -76,6 +76,7 @@ test("`wire post` reads its tags off the front of the line, quoted or not", () =
 test("`agent` parses moon's commands", () => {
   assert.deepEqual(parseAgentCommand(["list"], false), { kind: "list" });
   assert.deepEqual(parseAgentCommand(["start", "@fix-the-races", "claude"], false), { kind: "start", task: "fix-the-races", agent: "claude" });
+  assert.deepEqual(parseAgentCommand(["start", "fix-the-races", "claude", "only", "the tests"], false), { kind: "start", task: "fix-the-races", agent: "claude", prompt: "only the tests" });
   assert.deepEqual(parseAgentCommand(["view", "fix-the-races", "--lines", "40"], false), { kind: "view", task: "fix-the-races", wanted: { last_rows: 40 } });
   assert.deepEqual(parseAgentCommand(["view", "fix-the-races", "--lines=8"], false), { kind: "view", task: "fix-the-races", wanted: { last_rows: 8 } });
   assert.deepEqual(parseAgentCommand(["view", "fix-the-races"], false), { kind: "view", task: "fix-the-races", wanted: "screen" });

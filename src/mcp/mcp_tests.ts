@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { AgentRuns, buildAgentResumeArgs, buildAgentStartArgs } from "../agents/agent_runs.js";
 import type { PtyLaunch, PtyRegistry } from "../agents/pty_sessions.js";
 import { addColumnToBoard } from "../store/board_file.js";
-import { BOARD_TASK_ID, createTaskFolder, ensureBoardTask, readTaskNotes } from "../store/task_folders.js";
+import { BOARD_TASK_ID, createTaskFolder, ensureBoardTask, readTaskNotes, writeTaskNotes } from "../store/task_folders.js";
 import { addResourceToTask, findTaskDir, readTaskMetadata } from "../store/task_metadata.js";
 import { listenOnOwnSocket, type InstanceAsk } from "../wire/instance_socket.js";
 import { describeCodexMcpOverride, describeLiteMcpServer, type LiteMcpServer } from "../mcp/mcp_launch.js";
@@ -272,11 +272,13 @@ test("the agent tools reach the process holding a task's agent over its socket",
   const previousDir = process.env.MOONTASKS_LITE_INSTANCES_DIR;
   process.env.MOONTASKS_LITE_INSTANCES_DIR = mkdtempSync(join(tmpdir(), "mtl-i-"));
   const asked: InstanceAsk[] = [];
+  // A lite server takes the start's prompt; a moon window (prompted false) types the title, unsent.
+  let takesPrompts = true;
   const listener = listenOnOwnSocket(repo, async (ask) => {
     asked.push(ask);
     if (ask.ask === "shown") return { answer: "shown", text: ask.wanted === "screen" ? "the screen\n" : "last row\n" };
     if (ask.ask === "tell") return { answer: "told" };
-    if (ask.ask === "start_agent") return { answer: "started", run: "claude - 1" };
+    if (ask.ask === "start_agent") return takesPrompts && ask.prompt ? { answer: "started", run: "claude - 1", prompted: true } : { answer: "started", run: "claude - 1" };
     return { answer: "refused", reason: "not here" };
   });
   context.after(() => {
@@ -296,11 +298,35 @@ test("the agent tools reach the process holding a task's agent over its socket",
   assert.equal(await callToolOk(board, "agent_view", { task: "fix-the-races" }), "the screen\n");
   assert.equal(await callToolOk(board, "agent_view", { task: "fix-the-races", lines: 5 }), "last row\n");
   assert.equal(await callToolOk(board, "agent_tell", { task: "fix-the-races", line: "start with the tests" }), "told claude - 1\n");
-  assert.equal(await callToolOk(board, "agent_start", { task: "fix-the-races", agent: "claude" }), "started claude - 1 on @fix-the-races\n");
+  const started = "started claude - 1 on @fix-the-races, working on its first message\n";
+  assert.equal(await callToolOk(board, "agent_start", { task: "fix-the-races", agent: "claude" }), started);
   assert.match(await callToolRefused(board, "agent_start", { task: "fix-the-races", agent: "gpt" }), /gpt is no agent moontasks-lite starts/);
   assert.match(await callToolRefused(board, "agent_tell", { task: "fix-the-races", line: "a\nb" }), /one line at a time/);
   assert.deepEqual(asked.map((ask) => ask.ask), ["shown", "shown", "tell", "start_agent"]);
-  assert.deepEqual(asked[3], { ask: "start_agent", repo_path: repo, task_id: taskId, agent: "claude" });
+  assert.deepEqual(asked[3], { ask: "start_agent", repo_path: repo, task_id: taskId, agent: "claude", prompt: "Fix the races" });
+
+  // The card's notes go with its title; a prompt asked for replaces both.
+  writeTaskNotes(repo, taskId, "Start with src/terminal.\n");
+  asked.length = 0;
+  await callToolOk(board, "agent_start", { task: "fix-the-races", agent: "claude" });
+  assert.deepEqual(asked[0], { ask: "start_agent", repo_path: repo, task_id: taskId, agent: "claude", prompt: "Fix the races\n\nStart with src/terminal." });
+  asked.length = 0;
+  await callToolOk(board, "agent_start", { task: "fix-the-races", agent: "claude", prompt: "only the tests" });
+  assert.deepEqual(asked[0], { ask: "start_agent", repo_path: repo, task_id: taskId, agent: "claude", prompt: "only the tests" });
+
+  // A moon window leaves its typed title unsent: the start sends it with a told line.
+  takesPrompts = false;
+  asked.length = 0;
+  assert.equal(await callToolOk(board, "agent_start", { task: "fix-the-races", agent: "claude" }), started);
+  assert.deepEqual(asked.slice(1), [{ ask: "tell", terminal_id: "terminal-abc", line: "- start on this task." }]);
+
+  // task_create with `start` makes the card and starts its agent on it.
+  takesPrompts = true;
+  asked.length = 0;
+  const made = await callToolOk(board, "task_create", { title: "Write the docs", notes: "the MCP page", start: "claude" });
+  assert.match(made, /^made @write-the-docs in TODO\nfolder: .*\nstarted claude - 1 on @write-the-docs, working on its first message\n$/);
+  assert.deepEqual(asked.map((ask) => ask.ask === "start_agent" && ask.prompt), ["Write the docs\n\nthe MCP page"]);
+  assert.match(await callToolRefused(board, "task_create", { title: "x", start: "gpt" }), /gpt is no agent moontasks-lite starts/);
 });
 
 // ---- launches ----

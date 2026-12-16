@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { TASKS_DIR_NAME } from "../store/board_file.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
+import { readTaskNotes } from "../store/task_folders.js";
 import type { TaskMetadata } from "../board_types.js";
 import {
   askShown,
@@ -51,10 +52,12 @@ export function describeAgentHelp(): string {
   return `${PROGRAM} agent
 
 Lists, starts, views or tells the agents of this repo's board.
+\`agent start\` sends the agent its first message and so starts it working: the one given, or the
+card's title and notes.
 
 Usage:
   ${PROGRAM} agent list
-  ${PROGRAM} agent start <task> <${AGENT_NAMES.join("|")}>
+  ${PROGRAM} agent start <task> <${AGENT_NAMES.join("|")}> [first message]
   ${PROGRAM} agent view <task> [${LINES_OPTION} <n>]
   ${PROGRAM} agent tell <task> <one line>
   ${PROGRAM} agent --help
@@ -62,6 +65,7 @@ Usage:
 Examples:
   ${PROGRAM} agent list
   ${PROGRAM} agent start fix-the-races claude
+  ${PROGRAM} agent start fix-the-races claude "start with the tests in src/terminal"
   ${PROGRAM} agent tell fix-the-races "start with the tests in src/terminal"
   ${PROGRAM} agent view fix-the-races
   ${PROGRAM} agent view fix-the-races ${LINES_OPTION} 80`;
@@ -183,7 +187,7 @@ function readTaskOrEmpty(repoPath: string, taskId: string): TaskMetadata {
 export type AgentCommand =
   | { kind: "help" }
   | { kind: "list" }
-  | { kind: "start"; task: string; agent: string }
+  | { kind: "start"; task: string; agent: string; prompt?: string }
   | { kind: "view"; task: string; wanted: ShownWanted }
   | { kind: "tell"; task: string; line: string };
 
@@ -195,12 +199,13 @@ export function parseAgentCommand(args: string[], asksForHelp: boolean): AgentCo
       if (words.length) throw new WireError(`\`${PROGRAM} agent list\` lists the agents running on this repo's board, so it takes nothing`);
       return { kind: "list" };
     case "start": {
-      if (words.length !== 2) {
+      if (words.length < 2) {
         throw new WireError(`\`${PROGRAM} agent start\` takes the task and the agent to start on it, e.g. \`${PROGRAM} agent start fix-the-races ${AGENT_NAMES[0]}\``);
       }
       const agent = words[1]!;
       if (!AGENT_NAMES.includes(agent)) throw new WireError(`${agent} is no agent ${PROGRAM} starts: it starts ${AGENT_NAMES.join(", ")}`);
-      return { kind: "start", task: readHandleWord(words[0]!), agent };
+      const prompt = words.slice(2).join(" ").trim();
+      return { kind: "start", task: readHandleWord(words[0]!), agent, ...(prompt ? { prompt } : {}) };
     }
     case "view":
       return parseAgentView(words);
@@ -278,8 +283,10 @@ export async function runAgentCommand(command: Exclude<AgentCommand, { kind: "he
       if (pid === null) {
         throw new WireError(`no ${PROGRAM} or moon window is open on ${repoPath}: an agent runs in a shell a window holds, so open one there with \`${PROGRAM}\``);
       }
-      const run = await askToStartAgent(pid, repoPath, task.id, command.agent);
-      return `started ${run} on ${TAG_MARK}${task.handle}\n`;
+      const prompt = command.prompt?.trim() || describeFirstMessageOfTask(repoPath, task);
+      const started = await askToStartAgent(pid, repoPath, task.id, command.agent, prompt);
+      if (!started.prompted) await sendFirstMessageThroughMoon(repoPath, task, started.run, pid, command.prompt);
+      return `started ${started.run} on ${TAG_MARK}${task.handle}, working on its first message\n`;
     }
     case "view": {
       const running = requireRunningAgents(findNamedTask(repoPath, command.task));
@@ -302,6 +309,24 @@ export async function runAgentCommand(command: Exclude<AgentCommand, { kind: "he
       return told;
     }
   }
+}
+
+/** What an agent started for somebody else is sent first: the card's title, then its notes. */
+export function describeFirstMessageOfTask(repoPath: string, task: NamedTask): string {
+  const title = task.metadata.title?.trim() || task.handle;
+  const notes = readTaskNotes(repoPath, task.id).trim();
+  return notes ? `${title}\n\n${notes}` : title;
+}
+
+/**
+ * A moon window does not take the start's prompt: it types the card's title in the box,
+ * unsent. The asked message is told after it, or a word that sends the title as it is.
+ */
+async function sendFirstMessageThroughMoon(repoPath: string, task: NamedTask, run: string, pid: number, asked: string | undefined): Promise<void> {
+  const resource = readTaskOrEmpty(repoPath, task.id).resources?.find((each) => each.name === run && each.terminal_id);
+  if (!resource?.terminal_id) throw new WireError(`${run} started on ${TAG_MARK}${task.handle}, but its first message was not sent: send it with \`${PROGRAM} agent tell\``);
+  const line = asked?.trim() ? checkOneLine(`- ${asked.replace(/\s*\n\s*/gu, " ").trim()}`) : "- start on this task.";
+  await askToTell(pid, resource.terminal_id, line);
 }
 
 function listBoardAgents(repoPath: string): string {

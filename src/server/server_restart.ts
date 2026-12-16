@@ -5,6 +5,7 @@
 
 import { realpathSync } from "node:fs";
 import { startDetachedServer, waitForStartedServerUrl } from "../project/project_switch.js";
+import { UserError } from "../store/board_file.js";
 import { findLiteServersOfRepo } from "../wire/instance_socket.js";
 
 /** Start a fresh server on `repoPath`: in its own window, or serving only (the page goes to its URL). */
@@ -23,6 +24,16 @@ export function findServersOfRepo(repoPath: string, exceptPid: number | null = n
   const pids = new Set<number>();
   for (const name of names) for (const pid of findLiteServersOfRepo(name)) if (pid !== exceptPid) pids.add(pid);
   return [...pids];
+}
+
+/**
+ * The one server `restart` replaces: the one whose shell this is (MOON_INSTANCE), else the only
+ * one on the repo. Other servers of the repo keep running; several and no shell of one: refused.
+ */
+export function pickServerToRestart(repoPath: string, servers: number[], shellServer: number): number[] {
+  if (servers.includes(shellServer)) return [shellServer];
+  if (servers.length <= 1) return servers;
+  throw new UserError(`${servers.length} board servers run on ${repoPath} (pid ${servers.join(", ")}): run \`moontasks-lite restart\` in a shell of the one to restart, or use Window › Restart in its window`);
 }
 
 /** SIGTERM each: a server quits as on ctrl+c, closing its windows and shells. */

@@ -209,8 +209,8 @@ export function openSwitchProjectScreen(): void {
     if (!input.value) {
       // Where the next project usually is: beside the last one (moon's folder_beside_the_last_project).
       const parent = projects[0]?.parent;
+      // No suggestions yet: filling the list now would pop it open over the screen before any typing.
       if (parent) input.value = `${parent}/`;
-      void refreshSuggestions();
     }
     renderRecentProjects(recent, projects, (path) => void goToProject(path, false));
   }).catch(() => undefined);

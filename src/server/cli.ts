@@ -20,7 +20,7 @@ import { answerInstanceAsk } from "../wire/instance_asks.js";
 import { askMoonProcess, findLiteServersOfRepo, listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
 import { installLauncher, isRepoWorthRemembering, LAUNCHER_NAME, listTempDirs, readLauncherRepo, recordLastServedRepo, uninstallLauncher } from "./launcher_install.js";
 import { recordRecentProject } from "../project/project_switch.js";
-import { findServersOfRepo, startReplacementServer, stopServers } from "./server_restart.js";
+import { findServersOfRepo, pickServerToRestart, startReplacementServer, stopServers } from "./server_restart.js";
 import { ensureWireFile } from "../wire/wire_broadcasts.js";
 import { runWireOrAgentCommand } from "../wire/wire_cli_entry.js";
 import { runMcpCommand } from "../mcp/mcp_server.js";
@@ -37,7 +37,7 @@ const USAGE = `moontasks-lite - the moontasks board in its own window, or your b
   moontasks-lite [--repo <path>] [--port <n>] [--no-open] [--browser]
   moontasks-lite tasks new [--column <id>] "<title>"
   moontasks-lite tasks list
-  moontasks-lite restart | stop                          (the board server of this repo: start it again on the code installed, or quit it)
+  moontasks-lite restart | stop                          (restart: this shell's board server, or the only one, on the code installed; stop: quit every one of this repo)
   moontasks-lite edit [--wait] <path>[:<line>]           (a file tab in the open board; or: open)
   moontasks-lite wire post [@<handle>] "<one line>"     (from a task's shell)
   moontasks-lite agent list|start|view|tell ...         (moontasks-lite agent --help)
@@ -282,9 +282,9 @@ function printStoppedServers(repoPath: string): void {
   process.stdout.write(stopped.length ? `moontasks-lite: stopped the board server${stopped.length > 1 ? "s" : ""} of ${repoPath} (pid ${stopped.join(", ")})\n` : `moontasks-lite: no board server runs on ${repoPath}\n`);
 }
 
-/** A new server in its own session first (this shell may be one of the old server's), then the old ones quit. */
+/** A new server in its own session first (this shell may be one of the old server's), then the old one quits. */
 async function restartBoardServers(repoPath: string, options: CliOptions): Promise<void> {
-  const old = findServersOfRepo(repoPath);
+  const old = pickServerToRestart(repoPath, findServersOfRepo(repoPath), Number(process.env[WINDOW_ENV]));
   const url = await startReplacementServer(repoPath, options.open && !options.browser);
   stopServers(old);
   process.stdout.write(`moontasks-lite: restarted the board of ${repoPath}\n  ${url}\n`);

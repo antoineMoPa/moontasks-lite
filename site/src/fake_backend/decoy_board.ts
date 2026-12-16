@@ -115,13 +115,33 @@ export function createDecoyTask(title: string, column: string, end: ColumnEnd): 
 }
 
 export function moveDecoyTask(taskId: string, column: string, index: number): void {
-  const task = findDecoyTask(taskId);
-  tasks.splice(tasks.indexOf(task), 1);
-  if (task.column !== column) task.enteredColumnAtUnix = nowUnix();
-  task.column = column;
-  const inColumn = tasks.filter((candidate) => candidate.column === column);
-  const before = inColumn[index];
-  tasks.splice(before ? tasks.indexOf(before) : tasks.length, 0, task);
+  moveDecoyTasks([taskId], column, index);
+}
+
+/**
+ * Put several cards down as one run at `index` of a column, in board order, as the real
+ * server's moveTasksToColumn does: `index` counts the column without the moved cards.
+ */
+export function moveDecoyTasks(taskIds: string[], columnId: string, index: number): void {
+  const column = columns.find((candidate) => candidate.id === columnId);
+  if (!column) throw new DemoError(`the board has no ${columnId} column`);
+  const columnOrder = columns.map((candidate) => candidate.id);
+  const moving = taskIds.map(findDecoyTask)
+    .sort((a, b) => columnOrder.indexOf(a.column) - columnOrder.indexOf(b.column) || tasks.indexOf(a) - tasks.indexOf(b));
+  const others = tasks.filter((task) => task.column === columnId && !moving.includes(task));
+  const arrives = moving.some((task) => task.column !== columnId);
+  let at = Math.max(0, Math.min(index, others.length));
+  if (arrives && column.arrivals === "top") at = 0;
+  if (arrives && column.arrivals === "bottom") at = others.length;
+  for (const task of moving) {
+    tasks.splice(tasks.indexOf(task), 1);
+    if (task.column !== columnId) task.enteredColumnAtUnix = nowUnix();
+    task.column = columnId;
+  }
+  const before = others[at];
+  const after = others[at - 1];
+  const insertAt = before ? tasks.indexOf(before) : after ? tasks.indexOf(after) + 1 : tasks.length;
+  tasks.splice(insertAt, 0, ...moving);
 }
 
 export function deleteDecoyTask(taskId: string): void {

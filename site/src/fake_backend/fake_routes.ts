@@ -4,7 +4,7 @@
 import { addRecordToHistory, type BoardEventMessage, type ColumnEnd, type HistoryEntry, type HistoryRecord, type ShellRunView, type StartableAgent } from "../../../src/board_types.js";
 import {
   addDecoyColumn, createDecoyTask, deleteDecoyTask, DemoError, describeDecoyBoard, findDecoyTask, linkDecoyFile, listDecoyColumns,
-  moveDecoyTask, removeDecoyColumn, renameDecoyRun, reorderDecoyColumns, startRunOnDecoyTask, unlinkDecoyFile,
+  moveDecoyTask, moveDecoyTasks, removeDecoyColumn, renameDecoyRun, reorderDecoyColumns, startRunOnDecoyTask, unlinkDecoyFile,
 } from "./decoy_board.js";
 import { DECOY_FILES, DECOY_REPO_PATH, listDecoyFiles } from "./decoy_repo.js";
 import { addDecoyComment, deleteDecoyComment, findDecoyComment, readDecoyReview, sendDecoyComments, type CommentDraft } from "./decoy_review.js";
@@ -50,6 +50,9 @@ function routeFakeRequest(method: string, url: URL, body: Record<string, unknown
   const path = url.pathname.replace(/^.*?\/api\//, "/api/");
   const query = url.searchParams;
   const text = (name: string) => String(body[name] ?? "");
+  if (method === "POST" && path === "/api/tasks/move") {
+    return ok(moveDecoyTasks((body.ids as string[]) ?? [], text("column"), Number(body.index)));
+  }
   const task = /^\/api\/tasks\/([^/]+)(\/.*)?$/.exec(path);
   if (task) return routeTaskRequest(method, decodeURIComponent(task[1]!), task[2] ?? "", body, query);
   const column = /^\/api\/columns\/([^/]+)$/.exec(path);

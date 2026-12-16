@@ -19,33 +19,68 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
-/** Turn an element into a one-line input until Enter (commit) or Escape / blur (cancel). */
+/**
+ * Edit an element's text where it stands: it wraps over as many lines as it needs. Enter or a
+ * lasting blur commits, Escape cancels. Clicks and drags inside it stay in it, so selecting text
+ * neither opens the card's pane nor drags the card.
+ */
 export function editTextInPlace(
   element: HTMLElement,
   initial: string,
   onCommit: (value: string) => void,
 ): void {
-  const input = createElement("input", { class: "inline-edit", value: initial });
-  input.value = initial;
-  element.replaceWith(input);
-  input.focus();
-  input.select();
+  if (element.isContentEditable) return;
+  const draggable = element.closest<HTMLElement>("[draggable=true]");
+  draggable?.setAttribute("draggable", "false");
+  element.textContent = initial;
+  element.contentEditable = "plaintext-only";
+  element.spellcheck = false;
+  element.classList.add("inline-edit");
+  element.focus();
+  selectAllTextOf(element);
+  const keepEventInside = (event: Event) => event.stopPropagation();
+  const insideEvents = ["click", "dblclick", "mousedown", "pointerdown", "dragstart", "contextmenu"] as const;
+  for (const name of insideEvents) element.addEventListener(name, keepEventInside);
   let done = false;
   const finish = (commit: boolean) => {
     if (done) return;
     done = true;
-    input.replaceWith(element);
-    const value = input.value.trim();
-    if (commit && value && value !== initial) onCommit(value);
+    const value = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    for (const name of insideEvents) element.removeEventListener(name, keepEventInside);
+    element.removeEventListener("keydown", onKey);
+    element.removeAttribute("contenteditable");
+    element.classList.remove("inline-edit");
+    draggable?.setAttribute("draggable", "true");
+    window.getSelection()?.removeAllRanges();
+    const committed = commit && value !== "" && value !== initial;
+    element.textContent = committed ? value : initial;
+    if (committed) onCommit(value);
   };
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") finish(true);
-    if (event.key === "Escape") finish(false);
-  });
-  // A redraw that moves the box blurs it and hands focus back right away: only a blur that lasts ends the edit.
-  input.addEventListener("blur", () => setTimeout(() => {
-    if (document.activeElement !== input) finish(true);
+  const onKey = (event: KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  };
+  element.addEventListener("keydown", onKey);
+  // A redraw that moves the element blurs it and hands focus back right away: only a blur that lasts ends the edit.
+  element.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement !== element) finish(true);
   }));
+}
+
+function selectAllTextOf(element: HTMLElement): void {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }
 
 /** A small menu under `anchor`; a click anywhere else closes it. */

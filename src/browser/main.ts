@@ -84,14 +84,15 @@ let refreshHeldForInput = false;
 
 function isBoardInputFocused(): boolean {
   const focused = document.activeElement;
-  return focused instanceof HTMLInputElement && focused.isConnected && boardElement.contains(focused);
+  const typedIn = focused instanceof HTMLInputElement || (focused instanceof HTMLElement && focused.isContentEditable);
+  return typedIn && focused.isConnected && boardElement.contains(focused);
 }
 
 /** Refresh once the input loses focus or leaves the board; removal does not always fire blur. */
 function holdRefreshUntilBoardInputLetsGo(): void {
   if (refreshHeldForInput) return;
   refreshHeldForInput = true;
-  const input = document.activeElement as HTMLInputElement;
+  const input = document.activeElement as HTMLElement;
   const release = () => {
     if (!refreshHeldForInput) return;
     refreshHeldForInput = false;

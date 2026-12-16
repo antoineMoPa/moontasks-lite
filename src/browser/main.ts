@@ -2,7 +2,7 @@
 // terminals beside it.
 
 import "@wterm/dom/css";
-import type { BoardEventMessage, BoardView, RunView, StartableAgent, TaskCardView } from "../board_types.js";
+import type { BoardEventMessage, BoardPageMessage, BoardView, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api, OPEN_SHELL_EVENT, openSocket } from "./api_client.js";
 import { createBoardMarks, markOnlyTask } from "./board_marks.js";
 import { paintBoardMarks, renderBoardView, type BoardActions, type BoardViewState, type TaskRef } from "./board_view.js";
@@ -15,6 +15,7 @@ import { FramesLayout, type Id } from "./frames/frames_layout.js";
 import { FramesView, type FramePane } from "./frames/frames_view.js";
 import "./frames/frames.css";
 import { installFileTabs } from "./files/file_tabs.js";
+import { FILE_TABS_CHANGED_EVENT, openFileFromShell } from "./files/file_opening.js";
 import { installWebPanes } from "./web_pane.js";
 import { installReviewPanes } from "./review_pane.js";
 import { installWireTab } from "./wire/wire_tab.js";
@@ -25,7 +26,7 @@ import { installProjectState, OPEN_BUILD_TERMINAL_EVENT } from "./project/projec
 
 type Tab =
   | { key: string; kind: "task"; taskId: string; pane: TaskPane; frameId: Id }
-  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; label: string; terminal: TerminalTab; frameId: Id }
+  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; label: string; terminal: TerminalTab; frameId: Id; seenOnBoard?: boolean }
   | { key: string; kind: "shell"; terminalId: string; terminal: TerminalTab; frameId: Id };
 
 const boardElement = document.getElementById("board")!;
@@ -63,6 +64,8 @@ layout.addPane(layout.findPrimaryFrame(), { title: "moontasks", element: boardPa
 const frames = new FramesView(workspace, layout, {
   requestNewTab: (frame) => openRepoShellTab(frame),
   describeEmptyFrame: () => "⌘K to execute a command",
+  // The tab's record is pushed after the pane opens, so it is looked up once the opening is done.
+  onFrontPaneChanged: (pane) => queueMicrotask(() => markCardOfFrontTab(pane)),
 });
 frames.renderWorkspace();
 let sideFrame: Id | null = null;
@@ -123,6 +126,7 @@ async function refreshBoard(): Promise<void> {
   repoName.title = board.repoPath;
   document.title = `${board.repoName} · moontasks`;
   renderBoardView(boardElement, board, viewState, actions);
+  closeTabsOfRemovedRuns(board);
   let retitled = false;
   for (const tab of tabs) {
     if (tab.kind === "terminal") {
@@ -141,10 +145,30 @@ async function refreshBoard(): Promise<void> {
   if (retitled) frames.renderWorkspace();
 }
 
+/** The task a terminal tab's run is on, a card's or the board's own, and the run if it is still there. */
+function findRunOfTab(tab: Extract<Tab, { kind: "terminal" }>, current: BoardView): { task: TaskRef; run: RunView } | null {
+  const task = tab.taskId === current.boardTask?.id ? current.boardTask : current.tasks.find((candidate) => candidate.id === tab.taskId);
+  const run = task?.runs.find((candidate) => candidate.id === tab.runId);
+  return task && run ? { task, run } : null;
+}
+
+/**
+ * moon: a run closed with its ×, from any card or the board strip, takes its tab with it. Only a
+ * run the board has listed counts as gone: a board read before a run's start returned lacks it.
+ */
+function closeTabsOfRemovedRuns(current: BoardView): void {
+  const gone: Id[] = [];
+  for (const tab of tabs) {
+    if (tab.kind !== "terminal") continue;
+    if (findRunOfTab(tab, current)) tab.seenOnBoard = true;
+    else if (tab.seenOnBoard) gone.push(tab.frameId);
+  }
+  for (const frameId of gone) frames.closeFramePane(frameId);
+}
+
 /** A renamed run, or a renamed task, renames its terminal's tab. */
 function retitleTerminalTab(tab: Extract<Tab, { kind: "terminal" }>, current: BoardView): boolean {
-  const task = current.tasks.find((candidate) => candidate.id === tab.taskId);
-  const run = task?.runs.find((candidate) => candidate.id === tab.runId);
+  const { task, run } = findRunOfTab(tab, current) ?? {};
   const payload = layout.panes.get(tab.frameId);
   if (!task || !run || !payload) return false;
   const label = describeTerminalTabTitle(task, run);
@@ -283,6 +307,19 @@ function startRunInTab(task: TaskRef, agent: StartableAgent): void {
   }, showError);
 }
 
+/**
+ * moon's `follow_task_in_front`: a task's tab coming to the front (its pane, an agent's or a
+ * shell's terminal) marks its card, as a click on the card would. Anything else coming forward
+ * (the board, a review, a repo shell) leaves the marks alone, and so does the board's own task.
+ */
+function markCardOfFrontTab(pane: Id | null): void {
+  const tab = tabs.find((candidate) => candidate.frameId === pane && layout.panes.has(candidate.frameId));
+  if (!tab || tab.kind === "shell" || tab.taskId === board?.boardTask?.id) return;
+  if (viewState.marks.marked.size === 1 && viewState.marks.marked.has(tab.taskId)) return;
+  markOnlyTask(viewState.marks, tab.taskId);
+  if (board) renderBoardView(boardElement, board, viewState, actions);
+}
+
 function forgetTab(key: string): void {
   const index = tabs.findIndex((tab) => tab.key === key);
   if (index < 0) return;
@@ -295,13 +332,32 @@ function forgetTab(key: string): void {
   }
 }
 
+/** The page's open file tabs, told to the server on every (re)connect and change: `edit --wait`. */
+let openFileTabPaths: string[] = [];
+let boardEventSocket: WebSocket | null = null;
+const tellServerFileTabs = () => {
+  const message: BoardPageMessage = { type: "file_tabs", paths: openFileTabPaths };
+  if (boardEventSocket?.readyState === WebSocket.OPEN) boardEventSocket.send(JSON.stringify(message));
+};
+document.addEventListener(FILE_TABS_CHANGED_EVENT, (event) => {
+  openFileTabPaths = (event as CustomEvent<string[]>).detail;
+  tellServerFileTabs();
+});
+
 function listenForBoardEvents(): void {
   const socket = openSocket("/events");
+  boardEventSocket = socket;
+  socket.addEventListener("open", tellServerFileTabs);
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data)) as BoardEventMessage;
     if (message.type === "browser_rebuilt") {
       reloadingForRebuild = true;
       location.reload();
+    }
+    // `moontasks-lite edit` / `moon edit` from a shell.
+    else if (message.type === "open_file") {
+      openFileFromShell(message.path, message.line, message.editing);
+      window.focus();
     }
     else void refreshBoard();
   });

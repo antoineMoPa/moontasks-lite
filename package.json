@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "desktop/bin",
+    "desktop/icons",
     "!dist/**/*_tests.js",
     "!dist/**/*.map",
     "README.md"
@@ -26,7 +27,8 @@
     "prepack": "npm run build",
     "dev": "node scripts/dev.mjs",
     "desktop": "node scripts/dev.mjs --desktop",
-    "fetch:neutralino": "node scripts/fetch_neutralino.mjs"
+    "fetch:neutralino": "node scripts/fetch_neutralino.mjs",
+    "install:local": "node scripts/install_local.mjs"
   },
   "dependencies": {
     "@lydell/node-pty": "^1.2.0-beta.19",

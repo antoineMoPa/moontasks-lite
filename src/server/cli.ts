@@ -17,10 +17,13 @@ import { createAccessToken } from "./access_token.js";
 import { closeAllBoardWindows, openBoardWindow } from "./desktop_shell.js";
 import { handleHttpRequest } from "./http_routes.js";
 import { answerInstanceAsk } from "../wire/instance_asks.js";
-import { listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
+import { askMoonProcess, findLiteServersOfRepo, listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
+import { installLauncher, LAUNCHER_NAME, readLauncherRepo, recordLastServedRepo, uninstallLauncher } from "./launcher_install.js";
 import { ensureWireFile } from "../wire/wire_broadcasts.js";
 import { runWireOrAgentCommand } from "../wire/wire_cli_entry.js";
 import { runMcpCommand } from "../mcp/mcp_server.js";
+import { runOpenCommand } from "../wire/open_cli.js";
+import { EditWaits } from "../wire/edit_waits.js";
 import { attachSocketRoutes } from "./socket_routes.js";
 
 const DEFAULT_PORT = 4790;
@@ -31,9 +34,11 @@ const USAGE = `moontasks-lite - the moontasks board in its own window, or your b
   moontasks-lite [--repo <path>] [--port <n>] [--no-open] [--browser]
   moontasks-lite tasks new [--column <id>] "<title>"
   moontasks-lite tasks list
+  moontasks-lite edit [--wait] <path>[:<line>]           (a file tab in the open board; or: open)
   moontasks-lite wire post [@<handle>] "<one line>"     (from a task's shell)
   moontasks-lite agent list|start|view|tell ...         (moontasks-lite agent --help)
   moontasks-lite mcp [--repo <path>]                     (the board as an MCP server on stdio)
+  moontasks-lite --install-launcher | --uninstall-launcher  (a "${LAUNCHER_NAME}" app: opens the last board served)
 `;
 
 interface CliOptions {
@@ -42,6 +47,10 @@ interface CliOptions {
   open: boolean;
   browser: boolean;
   column: string | null;
+  /** --install-launcher, --uninstall-launcher, or --from-launcher (a click on it). */
+  launcher: "install" | "uninstall" | "click" | null;
+  /** --repo-fallback: the board a click opens when none was served since. */
+  repoFallback: string | null;
   words: string[];
 }
 
@@ -57,10 +66,15 @@ async function runCli(argv: string[]): Promise<void> {
     if (options.words.filter((word) => word !== "--help" && word !== "-h").length > 1) throw new Error("`moontasks-lite mcp` takes `--repo <path>` and nothing else");
     return runMcpCommand(asksForHelp ? "" : findRepoPath(options.repo), asksForHelp);
   }
+  // moon's `open` / `edit`: a file in a file tab of the page already open.
+  if (options.words[0] === "edit" || options.words[0] === "open") return runOpenCommand(options.words.slice(1), asksForHelp);
   if (options.words[0] === "help" || argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(USAGE);
     return;
   }
+  if (options.launcher === "install") return printInstalledLauncher(findRepoPath(options.repo));
+  if (options.launcher === "uninstall") return printUninstalledLauncher();
+  if (options.launcher === "click") return openBoardFromLauncher(options);
   const repoPath = findRepoPath(options.repo);
   const [command, subcommand, ...rest] = options.words;
   if (command === "tasks" && subcommand === "new") return printNewTaskFolder(repoPath, rest.join(" "), options.column);
@@ -70,7 +84,7 @@ async function runCli(argv: string[]): Promise<void> {
 }
 
 function parseCliOptions(argv: string[]): CliOptions {
-  const options: CliOptions = { repo: null, port: null, open: true, browser: false, column: null, words: [] };
+  const options: CliOptions = { repo: null, port: null, open: true, browser: false, column: null, launcher: null, repoFallback: null, words: [] };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]!;
     if (argument === "--repo") options.repo = argv[++index] ?? null;
@@ -78,6 +92,10 @@ function parseCliOptions(argv: string[]): CliOptions {
     else if (argument === "--column") options.column = argv[++index] ?? null;
     else if (argument === "--no-open") options.open = false;
     else if (argument === "--browser") options.browser = true;
+    else if (argument === "--install-launcher") options.launcher = "install";
+    else if (argument === "--uninstall-launcher") options.launcher = "uninstall";
+    else if (argument === "--from-launcher") options.launcher = "click";
+    else if (argument === "--repo-fallback") options.repoFallback = argv[++index] ?? null;
     else options.words.push(argument);
   }
   return options;
@@ -98,6 +116,7 @@ function findRepoPath(given: string | null): string {
 
 async function serveBoard(repoPath: string, options: CliOptions): Promise<void> {
   ensureTasksRoot(repoPath);
+  recordLastServedRepo(repoPath);
   // The wire: agents read messageboard.txt before they post, and its shells find this server
   // by MOON_INSTANCE, as moon's shells find their moon.
   ensureWireFile(repoPath);
@@ -106,27 +125,41 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
   const token = process.env.MOONTASKS_LITE_DEV_TOKEN || createAccessToken();
   const browserDir = join(dirname(fileURLToPath(import.meta.url)), "..", "browser");
   let broadcast: (message: BoardEventMessage) => void = () => {};
+  let countBoardPages = () => 0;
+  let isFileTabOpen = (_path: string) => false;
   const ptys = new PtyRegistry(() => broadcast({ type: "terminals_changed" }));
   const runs = new AgentRuns(repoPath, ptys);
   // moon's hooks: column hooks and schedules, fired from here while this board is open.
   const hooks = new HookRunner(repoPath, runs, ptys, { checksNetwork: process.env.MOONTASKS_LITE_SKIP_NETWORK_CHECK !== "1" });
   hooks.startLooking();
   const context = { repoPath, runs, ptys, hooks, token, port: 0, browserDir };
+  let url = "";
+  const editWaits = new EditWaits();
   const instanceSocket = listenOnOwnSocket(repoPath, (ask) => answerInstanceAsk({
     repoPath,
     runs,
     ptys,
     onWiredLine: (logged) => process.stdout.write(`moontasks-lite: wire ${logged}\n`),
+    openFileInPages: (path, line, editing) => {
+      const pages = countBoardPages();
+      if (pages) broadcast({ type: "open_file", path, line, editing });
+      return pages;
+    },
+    isFileTabOpen: (path) => isFileTabOpen(path),
+    editWaits,
+    openBoardWindowAgain: () => void openBoardWindow(url, { forceBrowser: options.browser, onShellExit: () => undefined }),
   }, ask));
   const server = createServer((request, response) => handleHttpRequest(context, request, response));
   const port = await listenOnFreePort(server, options.port ?? DEFAULT_PORT, options.port === null);
   context.port = port;
   const sockets = attachSocketRoutes(server, ptys, token, port);
   broadcast = (message) => sockets.broadcastBoardEvent(message);
+  countBoardPages = () => sockets.countBoardPages();
+  isFileTabOpen = (path) => sockets.isFileTabOpen(path);
   const watcher = watchBoardFolder(repoPath, () => broadcast({ type: "board_changed" }));
   if (process.env.MOONTASKS_LITE_DEV_TOKEN) reloadPagesOnBrowserRebuild(browserDir, broadcast);
 
-  const url = `http://127.0.0.1:${port}/?t=${token}`;
+  url = `http://127.0.0.1:${port}/?t=${token}`;
   process.stdout.write(`moontasks-lite: board of ${repoPath}\n  ${url}\n`);
   const shell = options.open
     ? await openBoardWindow(url, {
@@ -173,6 +206,27 @@ function listenOnFreePort(server: Server, firstPort: number, tryNext: boolean): 
     };
     tryListening();
   });
+}
+
+function printInstalledLauncher(repoPath: string): void {
+  const path = installLauncher(repoPath);
+  process.stdout.write(`moontasks-lite: launcher written to ${path}\n  it opens the last board served (now ${readLauncherRepo(repoPath)})\n`);
+}
+
+function printUninstalledLauncher(): void {
+  const removed = uninstallLauncher();
+  process.stdout.write(removed.length ? `moontasks-lite: removed ${removed.join(", ")}\n` : "moontasks-lite: no launcher to remove\n");
+}
+
+/** A click on the launcher: a new window on the board already served, else serve it. */
+async function openBoardFromLauncher(options: CliOptions): Promise<void> {
+  const repoPath = readLauncherRepo(options.repoFallback);
+  if (!repoPath) throw new Error("the launcher has no board to open: run moontasks-lite in a repo once");
+  for (const pid of findLiteServersOfRepo(repoPath)) {
+    const answer = await askMoonProcess(pid, { ask: "open_window" }).catch(() => null);
+    if (answer?.answer === "opened") return;
+  }
+  await serveBoard(repoPath, options);
 }
 
 function printNewTaskFolder(repoPath: string, title: string, column: string | null): void {

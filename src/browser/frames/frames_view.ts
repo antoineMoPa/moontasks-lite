@@ -26,6 +26,8 @@ export interface FramesHost {
   /** Drawn in a frame left with no tab (only the last frame stays empty). */
   describeEmptyFrame(): string;
   onLayoutChanged?(): void;
+  /** The active frame's front tab changed: another tab came forward, or another frame took the focus. */
+  onFrontPaneChanged?(pane: Id | null): void;
 }
 
 const WORKSPACE_EDGE_PX = 34;
@@ -85,6 +87,7 @@ export class FramesView {
   private hints: HTMLElement[] = [];
   private shownPanes = new Set<Id>();
   private lastTabPress: { pane: Id; at: number } | null = null;
+  private frontPane: Id | null = null;
 
   constructor(private host: HTMLElement, readonly layout: FramesLayout<FramePane>, private app: FramesHost) {
     window.addEventListener("pointermove", (event) => this.handlePointerMove(event));
@@ -117,6 +120,7 @@ export class FramesView {
     restoreFocus();
     this.paintDropHints();
     this.tellPanesWhetherShown();
+    this.tellHostWhenFrontPaneChanges();
   }
 
   /** Opens a pane, or brings it forward if open: the caller keeps the id to find it again. */
@@ -146,6 +150,15 @@ export class FramesView {
     closed?.onPaneClosed?.();
     this.renderWorkspace();
     this.app.onLayoutChanged?.();
+  }
+
+  /** moon's `follow_task_in_front`: only a change counts, so marks made afterwards stay. */
+  private tellHostWhenFrontPaneChanges(): void {
+    if (this.drag?.active) return;
+    const front = this.layout.frames.get(this.layout.activeFrame)?.activePane ?? null;
+    if (front === this.frontPane) return;
+    this.frontPane = front;
+    this.app.onFrontPaneChanged?.(front);
   }
 
   /** Tells each pane when it becomes, or stops being, the front tab of its frame. */
@@ -191,6 +204,7 @@ export class FramesView {
     element.addEventListener("pointerdown", () => {
       this.layout.setActiveFrame(frameId);
       this.refreshActiveBorders();
+      this.tellHostWhenFrontPaneChanges();
     });
 
     const strip = document.createElement("div");

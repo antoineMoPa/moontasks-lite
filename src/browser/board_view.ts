@@ -4,6 +4,7 @@ import type { BoardColumn, BoardView, ColumnEnd, RunView, StartableAgent, TaskCa
 import { api } from "./api_client.js";
 import { renderCard } from "./board_card.js";
 import { createDayLineWalker, doesColumnDrawDayLines, renderColumnHeading, showNewColumnInput } from "./board_columns.js";
+import { attachCardListWindow, updateAllCardListWindows, type CardWindowItem } from "./card_window.js";
 import { attachColumnDrag } from "./column_drag.js";
 import { createElement, describeTrackerId, showError } from "./dom_helpers.js";
 import { clearBoardMarks, describeWorkOnMarked, dropMarksOfGoneTasks, listMarkedTasksInBoardOrder, type BoardMarks } from "./board_marks.js";
@@ -42,6 +43,9 @@ export interface BoardViewState {
 
 /** A pause this long between two wheel events starts a new scroll gesture. */
 const WHEEL_GESTURE_GAP_MS = 200;
+/** What a card or a day line is assumed to measure before it was ever drawn. */
+const CARD_HEIGHT_GUESS_PX = 90;
+const DAY_LINE_HEIGHT_GUESS_PX = 15;
 
 export function renderBoardView(
   container: HTMLElement,
@@ -63,6 +67,8 @@ export function renderBoardView(
   updateHookEditor(board, actions);
   container.scrollLeft = scrollLeft;
   for (const list of container.querySelectorAll<HTMLElement>(".card-list")) list.scrollTop = listScrolls.get(list.dataset.columnId) ?? 0;
+  updateAllCardListWindows(container);
+  attachCardWindowUpdates(container);
   lockWheelScrollToOneAxis(container);
   renderFilterTally(board, state.query);
   renderWorkOnMarkedButton(board, state, actions);
@@ -134,8 +140,7 @@ function renderColumn(board: BoardView, column: BoardColumn, index: number, stat
     { board, column, index, cards: allCards, onNewTaskAtTop: () => showNewCardInput(list, column.id, "top", actions) },
     actions,
   );
-  const lineAbove = doesColumnDrawDayLines(column) ? createDayLineWalker() : () => null;
-  for (const task of shown) list.append(...[lineAbove(task), renderCard(board, task, state, actions)].filter((node) => node !== null));
+  attachCardListWindow(list, listColumnRows(board, column, shown, state, actions));
   if (allCards.length > 0 && shown.length === 0) {
     list.append(createElement("div", { class: "column-note" }, `${allCards.length} hidden by the filter`));
   }
@@ -160,6 +165,26 @@ function renderColumn(board: BoardView, column: BoardColumn, index: number, stat
     },
   });
   return section;
+}
+
+/** The column's rows, cards and the day lines between them, drawn only when scrolled into view. */
+function listColumnRows(board: BoardView, column: BoardColumn, shown: TaskCardView[], state: BoardViewState, actions: BoardActions): CardWindowItem[] {
+  const lineAbove = doesColumnDrawDayLines(column) ? createDayLineWalker() : () => null;
+  const rows: CardWindowItem[] = [];
+  for (const task of shown) {
+    const line = lineAbove(task);
+    if (line) rows.push({ key: `day-line:${column.id}:${task.id}`, estimatedHeight: DAY_LINE_HEIGHT_GUESS_PX, render: () => line });
+    rows.push({ key: task.id, taskId: task.id, estimatedHeight: CARD_HEIGHT_GUESS_PX, render: () => renderCard(board, task, state, actions) });
+  }
+  return rows;
+}
+
+/** A sideways scroll or a resize brings other columns, or more of a column, into view. */
+function attachCardWindowUpdates(container: HTMLElement): void {
+  if (container.dataset.cardWindows) return;
+  container.dataset.cardWindows = "1";
+  container.addEventListener("scroll", () => updateAllCardListWindows(container), { passive: true });
+  new ResizeObserver(() => updateAllCardListWindows(container)).observe(container);
 }
 
 /** moon's board task strip sits over the columns, outside their sideways scroll. */

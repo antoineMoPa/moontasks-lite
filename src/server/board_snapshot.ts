@@ -6,6 +6,7 @@ import { isColumnSort, sortColumnCards } from "../store/column_sort.js";
 import type { AgentRuns } from "../agents/agent_runs.js";
 import { readBoardConfig } from "../store/board_file.js";
 import { listReviews } from "../store/reviews.js";
+import { findPullRequestUrl } from "../review/review_links.js";
 import { BOARD_TASK_ID, listCardTasks, readTaskNotes } from "../store/task_folders.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
 import { readBoardHooks } from "../hooks/hook_store.js";
@@ -34,7 +35,10 @@ export function readBoardSnapshot(repoPath: string, runs: AgentRuns): BoardView 
       // A card in DONE asks for no review: its rows go, and come back if it moves out (moon).
       reviews: reviews
         .filter((review) => review.task === id && metadata.status !== DONE_COLUMN_ID)
-        .map(({ task: _task, body: _body, ...review }) => review),
+        .map(({ task: _task, body: _body, ...review }) => {
+          const prUrl = findPullRequestUrl(repoPath, review);
+          return prUrl ? { ...review, prUrl } : review;
+        }),
       trackerUrl: metadata.remote_task_tracker_url ?? "",
       hooksStopped: (metadata.hook_runs_in_a_row ?? 0) >= HOOK_RUNS_IN_A_ROW_CAP,
       createdAtUnix: metadata.created_at_unix,

@@ -15,6 +15,7 @@ import {
 } from "../project/project_state.js";
 import { openRepoReviewPane, openSubmodulesPane } from "../review_pane.js";
 import { openWireTab } from "../wire/wire_tab.js";
+import { openWorkLogAtNewEntry } from "../files/work_log_opening.js";
 import { createMenuBar, type MenuDefinition, type MenuEntry } from "./menu_bar.js";
 
 export interface AppMenuActions {
@@ -59,6 +60,7 @@ export function createAppMenuBar(actions: AppMenuActions): HTMLElement {
     { title: "Project", entries: buildProjectEntries },
     { title: "Tools", entries: () => [
       { kind: "item", label: "Review", run: () => openRepoReviewPane(".", "review") },
+      { kind: "item", label: "Work Log", run: openWorkLogAtNewEntry },
       { kind: "item", label: "Wire", run: openWireTab },
       { kind: "item", label: "Submodule Status", run: openSubmodulesPane },
     ] },

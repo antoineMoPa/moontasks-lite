@@ -18,7 +18,8 @@
 .board-strip-label { color: var(--hook-muted); }
 .board-start { font-size: 12px; color: var(--hook-ink); }
 .board-start:hover { color: var(--hook-accent); }
-.board-strip .board-run { width: auto; max-width: 230px; margin: 0; }
+.board-strip > .card-row { flex: none; width: auto; max-width: 230px; }
+.board-strip .card-run { margin: 0; }
 
 .hook-mark { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; color: var(--hook-column); font-size: 10.5px; white-space: nowrap; }
 .hooks-stopped { color: var(--hook-accent); font-size: 11px; margin: 4px 0; }

@@ -3,7 +3,7 @@
 // asked and one JSON line answered per connection. A lite server listens on its own, as a
 // `moon serve` does, so moon can type a wire line into a lite agent's shell and back.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,8 @@ export const WINDOW_ENV = "MOON_INSTANCE";
 export const ANSWER_TIMEOUT_MS = 2000;
 /** A lite server writes this beside moon's records, under a name moon does not read. */
 const LITE_RECORD_SUFFIX = ".lite";
+/** What a lite server calls itself in the window record moon reads (moon's `Instance.program`). */
+export const LITE_PROGRAM = "moontasks-lite";
 
 /** What `moon agent view` wants: serde of moon's `Shown`. */
 export type ShownWanted = "screen" | { last_rows: number };
@@ -27,7 +29,9 @@ export type InstanceAsk =
   | { ask: "open_file"; path: string; line: number | null; wait?: boolean }
   | { ask: "still_open"; path: string }
   | { ask: "open_shell"; folder: string }
-  | { ask: "pick_file"; folder: string };
+  | { ask: "pick_file"; folder: string }
+  /** lite only (the launcher's second click): open one more window on the board. */
+  | { ask: "open_window" };
 
 /** moon's `Answer`: tagged by `answer`. */
 export type InstanceAnswer =
@@ -148,11 +152,15 @@ export function listenOnOwnSocket(repoPath: string, answerAsk: (ask: InstanceAsk
   server.listen(path);
   const recordPath = join(dir, `${process.pid}${LITE_RECORD_SUFFIX}`);
   writeFileSync(recordPath, `${JSON.stringify({ pid: process.pid, repo_path: repoPath })}\n`);
+  // moon's own window record, so `moon edit` typed in one of this server's shells opens here.
+  const windowRecordPath = join(dir, `${process.pid}.json`);
+  writeFileSync(windowRecordPath, `${JSON.stringify(describeOwnWindowRecord(repoPath), null, 2)}\n`);
   return {
     close() {
       server.close();
       rmSync(path, { force: true });
       rmSync(recordPath, { force: true });
+      rmSync(windowRecordPath, { force: true });
     },
   };
 }
@@ -206,23 +214,48 @@ export function readLiteServerRepo(pid: number): string | null {
   }
 }
 
-/** moon's windows open on this repo, newest focus first: `<pid>.json` records. */
-export function findMoonWindowsOfRepo(repoPath: string): number[] {
+/** moon's `Instance`: one `<pid>.json` record, as a moon window (or a lite server) writes it. */
+export interface WindowRecord {
+  pid: number;
+  program: string;
+  project_path: string;
+  focused_at_unix: number;
+}
+
+function describeOwnWindowRecord(repoPath: string): WindowRecord {
+  let projectPath = repoPath;
+  try {
+    projectPath = realpathSync(repoPath);
+  } catch {
+    // A repo that is not there yet keeps the name it was given.
+  }
+  return { pid: process.pid, program: LITE_PROGRAM, project_path: projectPath, focused_at_unix: 0 };
+}
+
+/** moon's `running`: every `<pid>.json` record of a live process, moon's windows and lite servers. */
+export function listRunningWindows(): WindowRecord[] {
   const dir = findInstancesDir();
   if (!existsSync(dir)) return [];
-  const windows: Array<{ pid: number; focused: number }> = [];
+  const windows: WindowRecord[] = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue;
     try {
-      const record = JSON.parse(readFileSync(join(dir, name), "utf8")) as { pid?: number; project_path?: string; focused_at_unix?: number };
-      if (typeof record.pid === "number" && record.project_path === repoPath && isProcessAlive(record.pid)) {
-        windows.push({ pid: record.pid, focused: record.focused_at_unix ?? 0 });
-      }
+      const record = JSON.parse(readFileSync(join(dir, name), "utf8")) as Partial<WindowRecord>;
+      if (typeof record.pid !== "number" || typeof record.project_path !== "string" || !isProcessAlive(record.pid)) continue;
+      windows.push({ pid: record.pid, program: record.program ?? "moon", project_path: record.project_path, focused_at_unix: record.focused_at_unix ?? 0 });
     } catch {
       // Not a record moon wrote whole.
     }
   }
-  return windows.sort((a, b) => b.focused - a.focused).map((window) => window.pid);
+  return windows;
+}
+
+/** moon's windows open on this repo, newest focus first: `<pid>.json` records. */
+export function findMoonWindowsOfRepo(repoPath: string): number[] {
+  return listRunningWindows()
+    .filter((window) => window.project_path === repoPath)
+    .sort((a, b) => b.focused_at_unix - a.focused_at_unix)
+    .map((window) => window.pid);
 }
 
 /** Signal 0: there, or somebody else's (EPERM), is not gone. */

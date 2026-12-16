@@ -11,6 +11,7 @@ import { openFileInTab } from "./files/file_opening.js";
 import { showError } from "./dom_helpers.js";
 import { recordInPaletteHistory } from "./palette_history.js";
 import { openWireTab } from "./wire/wire_tab.js";
+import { openWorkLogAtNewEntry } from "./files/work_log_opening.js";
 
 export interface PaletteContext {
   readBoard(): BoardView | null;
@@ -111,7 +112,9 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
     const review = task.reviews[0];
     if (review) {
       rows.push(command(`OpenReview(${task.id})`, "review", `Open the review of "${task.title}"`, () =>
-        openReviewPane(describeReviewUrl(task.id, review.status, review.fileName), `review - ${task.title}`)));
+        review.prUrl
+          ? window.open(review.prUrl, "_blank")
+          : openReviewPane(describeReviewUrl(task.id, review.status, review.fileName), `review - ${task.title}`)));
     }
   }
   // moon's "review": the review the window was launched on, named after its repo, as the
@@ -128,6 +131,9 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
     }
   }
   rows.push(command("OpenProject", "project settings", "Set the targets the Project menu builds and runs, and this window's color", openProjectSettings));
+  // moon's work_log_commands: `wl` is the short name the palette is typed with.
+  rows.push(command("OpenWorkLog", "work log", "Open work log", openWorkLogAtNewEntry));
+  rows.push(command("OpenWorkLog", "wl", "Open work log", openWorkLogAtNewEntry));
   rows.push(command("OpenWire", "wire", "Open what the board's agents have posted to each other", openWireTab));
   rows.push(command("OpenPane(Submodules)", "submodules", "Open the submodules of this repo, and the reviews of the changed ones", openSubmodulesPane));
   // Changed submodules are further reviews the user can open beside this one.

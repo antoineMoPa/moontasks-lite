@@ -1,0 +1,64 @@
+// A task's runs as moon lists them, on a card and, side by side, on the board strip: dot, name,
+// hook mark, [resume] for an ended agent, and the × that closes it (moon's resources.rs).
+
+import type { RunView } from "../board_types.js";
+import { api } from "./api_client.js";
+import type { BoardActions, TaskRef } from "./board_view.js";
+import { renderCloseMark, renderConfirmingCloseMark } from "./card_close_marks.js";
+import { createElement, showError } from "./dom_helpers.js";
+import { renderHookMark } from "./hooks/hook_pills.js";
+import { describeRunHover, renderRunDot } from "./run_activity.js";
+
+/**
+ * One run as moon lists it on a card or the board strip: dot, name, hook mark. A going run opens its terminal; an
+ * ended agent run is muted, with a hollow dot, and a click on it - or on its [resume] - starts
+ * it again where it left off.
+ */
+export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActions): HTMLElement {
+  const resume = () => api.resumeRun(task.id, run.id).then(({ terminalId }) => {
+    actions.refreshBoard();
+    actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
+  }, showError);
+  const hover = run.canResume
+    ? "Start this agent again where it left off"
+    : run.state === "ended" ? "This run has ended" : describeRunHover(run, "open its terminal");
+  const row = createElement(
+    "button",
+    { class: `card-run ${run.state}${run.canResume ? " resumable" : ""}`, title: hover },
+    renderRunDot(run),
+    ` ${run.name}`,
+    renderHookMark(run, null),
+  );
+  row.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (run.state === "running_here") actions.openRunTerminal(task, run);
+    else if (run.canResume) void resume();
+  });
+  let resumeButton: HTMLElement | null = null;
+  if (run.canResume) {
+    resumeButton = createElement("button", { class: "card-run-resume", title: hover }, "[resume]");
+    resumeButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void resume();
+    });
+  }
+  return createElement("div", { class: "card-row" }, row, resumeButton, renderRunCloseMark(task, run, actions));
+}
+
+/** moon's × on a run row: a running one asks first, since ending it stops the agent. */
+function renderRunCloseMark(task: TaskRef, run: RunView, actions: BoardActions): HTMLElement {
+  const removeRun = () => api.removeRunOfTask(task.id, run.id).then(actions.refreshBoard, showError);
+  if (run.state === "running_elsewhere") {
+    return renderCloseMark("Take this run off the task, where it goes on going", removeRun);
+  }
+  if (run.state === "ended") {
+    return renderConfirmingCloseMark("Take this run off the task", "remove", "this takes the run off the task for good", removeRun);
+  }
+  const isShell = run.kind === "shell";
+  return renderConfirmingCloseMark(
+    isShell ? "Close this shell" : "End this run and take it off the task",
+    isShell ? "close" : "end",
+    isShell ? "this ends the shell and what runs in it" : "this stops the agent and takes the run off the task",
+    removeRun,
+  );
+}

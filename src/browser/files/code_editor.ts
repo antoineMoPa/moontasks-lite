@@ -176,6 +176,17 @@ export class CodeEditor {
     this.view.dispatch({ selection: { anchor: at.from, head: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
   }
 
+  /** Type `text` in at `at` (an undoable edit), leave the caret at `caret` and scroll to it. */
+  insertTextAt(at: number, text: string, caret: number): void {
+    this.view.dispatch({
+      changes: { from: at, insert: text },
+      selection: { anchor: caret },
+      effects: EditorView.scrollIntoView(caret, { y: "center" }),
+      userEvent: "input",
+    });
+    this.view.focus();
+  }
+
   setEditable(editable: boolean): void {
     this.view.dispatch({ effects: this.editable.reconfigure(describeEditable(editable)) });
     if (editable) this.view.focus();

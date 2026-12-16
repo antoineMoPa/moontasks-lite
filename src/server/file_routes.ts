@@ -8,6 +8,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isAbsolute } from "node:path";
 import { listRepoFiles } from "../repo/repo_search.js";
 import { UserError } from "../store/board_file.js";
 import { isEncryptedName, isPictureName, PICTURE_CONTENT_TYPES, readExtension } from "../files/file_names.js";
@@ -95,7 +96,8 @@ function describeFileVersion(absolute: string): string {
 /** A file as a tab shows it. An encrypted name sends no bytes: the passphrase comes first. */
 export function readFileForTab(repoPath: string, path: string, since: string | null): FileReadPayload {
   const absolute = resolveRepoFileForReading(repoPath, path);
-  const relative = describeRepoRelativePath(repoPath, absolute);
+  // A file granted to tabs keeps the absolute path it was opened by.
+  const relative = isAbsolute(path) ? absolute : describeRepoRelativePath(repoPath, absolute);
   const version = describeFileVersion(absolute);
   const base = { path: relative, absolutePath: absolute, version };
   if (isEncryptedName(relative)) return { ...base, kind: "encrypted" };

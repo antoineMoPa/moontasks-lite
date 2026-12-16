@@ -1,11 +1,13 @@
 // Where a file tab's path is on disk, checked: inside the repo, no `..`, no absolute path, no
-// symlink that leaves the repo, and never a write inside `.git`. Writes go through a temporary
+// symlink that leaves the repo, and never a write inside `.git` - unless a shell granted that
+// exact file by its absolute path (granted_files.ts). Writes go through a temporary
 // file and a rename, so nothing ever reads half a file.
 
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { UserError } from "../store/board_file.js";
+import { isFileGrantedToTabs } from "./granted_files.js";
 
 /** A path the browser sent, split into its parts once it is known to be a plain relative one. */
 export function splitRepoRelativePath(path: string): string[] {
@@ -36,6 +38,10 @@ export function isInsideGitFolder(parts: string[]): boolean {
  * including through a symlink, and anything that is not a file.
  */
 export function resolveRepoFileForReading(repoPath: string, path: string): string {
+  if (isFileGrantedToTabs(path)) {
+    if (!existsSync(path) || !statSync(path).isFile()) throw new UserError(`${path} is no longer a file`);
+    return path;
+  }
   const parts = splitRepoRelativePath(path);
   const root = realpathSync(repoPath);
   const full = join(root, ...parts);
@@ -53,6 +59,10 @@ export function resolveRepoFileForReading(repoPath: string, path: string): strin
  * `.git`.
  */
 export function resolveRepoFileForWriting(repoPath: string, path: string): string {
+  if (isFileGrantedToTabs(path)) {
+    if (existsSync(path) && !statSync(path).isFile()) throw new UserError(`${path} is not a file`);
+    return path;
+  }
   const parts = splitRepoRelativePath(path);
   if (isInsideGitFolder(parts)) throw new UserError("files inside .git are not written here");
   const root = realpathSync(repoPath);

@@ -1,0 +1,9 @@
+{
+  "targets": [
+    {
+      "name": "install local",
+      "build": "npm run install:local",
+      "run": "moontasks-lite --help"
+    }
+  ]
+}

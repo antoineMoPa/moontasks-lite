@@ -7,6 +7,7 @@ import type { CommentTarget, ReviewPageData } from "../board_types.js";
 import { sendCommentsToAgent } from "../review/comment_dispatch.js";
 import { addReviewComment, readReviewComments, removeReviewComment, updateReviewComment, type CommentHome } from "../review/review_comments.js";
 import { describePatchExcerpt, describeSelection, readReviewDiff, type ReviewSource } from "../review/review_diff.js";
+import { fillCommitOfDoneReview } from "../review/review_links.js";
 import { listRepoSubmodules, requireReviewableRepo } from "../review/submodules.js";
 import { UserError } from "../store/board_file.js";
 import { listReviews, type StoredReview } from "../store/reviews.js";
@@ -99,13 +100,15 @@ export function findReviewOfBody(repoPath: string, body: JsonBody): { home: Comm
   return { home, review: findTaskReview(repoPath, home.taskId, typeof body.review === "string" ? body.review : null) };
 }
 
-/** The review named `status/file`, else the task's first review, else none (the board's working tree). */
+/** The review named `status/file`, else the task's first review, else none (the board's working tree). A committed one shows its commit. */
 function findTaskReview(repoPath: string, taskId: string, reviewKey: string | null): StoredReview | null {
   const reviews = listReviews(repoPath).filter((review) => review.task === taskId);
-  if (!reviewKey) return reviews[0] ?? null;
-  const review = reviews.find((candidate) => `${candidate.status}/${candidate.fileName}` === reviewKey);
-  if (!review) throw new UserError("no such review on this task");
-  return review;
+  const review = reviewKey ? reviews.find((candidate) => `${candidate.status}/${candidate.fileName}` === reviewKey) : reviews[0];
+  if (!review) {
+    if (reviewKey) throw new UserError("no such review on this task");
+    return null;
+  }
+  return fillCommitOfDoneReview(repoPath, review);
 }
 
 function readTarget(value: unknown): CommentTarget {

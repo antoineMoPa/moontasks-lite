@@ -7,6 +7,7 @@ import { extname, join, normalize } from "node:path";
 import type { AgentRuns } from "../agents/agent_runs.js";
 import type { PtyRegistry } from "../agents/pty_sessions.js";
 import { buildWireRoutes } from "../wire/wire_routes.js";
+import { openWorkLog } from "../store/work_log.js";
 import type { HookRunner } from "../hooks/hook_runner.js";
 import { buildHookRoutes } from "../hooks/hook_routes.js";
 import type { ColumnEnd, StartableAgent } from "../board_types.js";
@@ -207,6 +208,7 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks }: HttpContext): Array<[st
     ...buildProjectRoutes(repoPath, runs, ptys),
     ...buildHookRoutes(repoPath, hooks),
     ...buildWireRoutes(repoPath, ptys),
+    ["POST", /^\/api\/work-log$/, () => openWorkLog(repoPath)],
     ["GET", /^\/api\/repo\/files$/, (_, __, url) => ({ files: findRepoFiles(repoPath, url.searchParams.get("q") ?? "", 50, url.searchParams.has("ignored")) })],
     ["GET", /^\/api\/repo\/contents$/, (_, __, url) => ({ matches: searchRepoContents(repoPath, url.searchParams.get("q") ?? "", url.searchParams.has("ignored")) })],
     ["DELETE", /^\/api\/columns\/([^/]+)$/, ([id]) => {

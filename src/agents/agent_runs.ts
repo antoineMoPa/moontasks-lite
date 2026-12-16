@@ -20,6 +20,7 @@ import {
   updateResourceOfTask,
   removeResourceOfTask,
 } from "../store/task_metadata.js";
+import { BOARD_TASK_ID, ensureBoardTask } from "../store/task_folders.js";
 import { ensureAgentDocs, writeBoardTaskBrief, writeTaskBrief } from "./agent_docs.js";
 import {
   describeClaudeMcpConfig,
@@ -39,6 +40,8 @@ export class AgentRuns {
 
   /** `prompt`, when given, is the agent's first message: comments sent from a review. */
   startRunOnTask(taskId: string, agent: StartableAgent, prompt?: string): StartedRun {
+    // The board's `[start]` makes the board task on a board that has none yet, as moon does.
+    if (taskId === BOARD_TASK_ID) ensureBoardTask(this.repoPath);
     const metadata = readTaskMetadata(this.repoPath, taskId);
     if (!metadata) throw new UserError(`no task ${taskId}`);
     const runId = randomUUID();

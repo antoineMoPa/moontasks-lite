@@ -5,7 +5,7 @@
 import { showError } from "../dom_helpers.js";
 import type { FramesLayout, Id } from "../frames/frames_layout.js";
 import type { FramePane, FramesView } from "../frames/frames_view.js";
-import { OPEN_FILE_EVENT, openFileInTab, type OpenFileRequest } from "./file_opening.js";
+import { FILE_TABS_CHANGED_EVENT, OPEN_FILE_EVENT, openFileInTab, type OpenFileRequest } from "./file_opening.js";
 import { FileView } from "./file_view.js";
 import "./files.css";
 
@@ -23,6 +23,9 @@ interface FileTab {
 
 export function installFileTabs(host: FileTabsHost): void {
   const tabs: FileTab[] = [];
+  const announceFileTabs = () => {
+    document.dispatchEvent(new CustomEvent<string[]>(FILE_TABS_CHANGED_EVENT, { detail: tabs.map((tab) => tab.path) }));
+  };
 
   const retitleFileTab = (tab: FileTab) => {
     const payload = host.layout.panes.get(tab.paneId);
@@ -38,10 +41,12 @@ export function installFileTabs(host: FileTabsHost): void {
     if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
   };
 
-  const openFileTab = (path: string, line?: number) => {
+  const openFileTab = (path: string, line?: number, workLogStamp?: string, editing = false) => {
     const open = tabs.find((tab) => tab.path === path);
     if (open && host.layout.panes.has(open.paneId)) {
       if (line) open.view.revealLine(line);
+      if (workLogStamp) open.view.addWorkLogEntry(workLogStamp);
+      if (editing) open.view.openForEditing();
       return host.frames.focusFramePane(open.paneId);
     }
     const tab: FileTab = { path, paneId: 0, view: null as unknown as FileView };
@@ -59,6 +64,7 @@ export function installFileTabs(host: FileTabsHost): void {
       onPaneClosed: () => {
         tab.view.disposeFileView();
         tabs.splice(tabs.indexOf(tab), 1);
+        announceFileTabs();
       },
     };
     // Beside the other file tabs when there are some, else where side panes open.
@@ -69,7 +75,10 @@ export function installFileTabs(host: FileTabsHost): void {
       host.frames.focusFramePane(tab.paneId);
     } else tab.paneId = host.openSidePane(payload);
     tabs.push(tab);
+    announceFileTabs();
     if (line) tab.view.revealLine(line);
+    if (workLogStamp) tab.view.addWorkLogEntry(workLogStamp);
+    if (editing) tab.view.openForEditing();
   };
 
   /** moon's close_would_lose_edits: the first press says so, the second discards. */
@@ -81,8 +90,8 @@ export function installFileTabs(host: FileTabsHost): void {
   };
 
   document.addEventListener(OPEN_FILE_EVENT, (event) => {
-    const { path, line } = (event as CustomEvent<OpenFileRequest>).detail;
-    if (path) openFileTab(path.replace(/^\.?\/+/, ""), line);
+    const { path, line, workLogStamp, absolute, editing } = (event as CustomEvent<OpenFileRequest>).detail;
+    if (path) openFileTab(absolute ? path : path.replace(/^\.?\/+/, ""), line, workLogStamp, editing);
   });
   window.addEventListener("beforeunload", (event) => {
     if (tabs.some((tab) => tab.view.isDirty())) event.preventDefault();

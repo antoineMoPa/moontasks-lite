@@ -13,6 +13,8 @@ npx moontasks-lite
 
 It opens the board in its own window. Use `--browser` to open it in your browser instead.
 
+`npx moontasks-lite --install-launcher` adds a **Moontasks Lite** app (macOS `/Applications`, Linux app menu) with the moontasks icon. It opens the last board you served. `--uninstall-launcher` removes it.
+
 ## Start from source
 
 ```sh

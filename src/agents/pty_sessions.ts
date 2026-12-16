@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import * as pty from "@lydell/node-pty";
 import { AGENT_QUIET_SECS } from "../board_types.js";
+import { renderTerminalText } from "./terminal_text.js";
 
 const REPLAY_LIMIT_CHARS = 256 * 1024;
 /** An ended shell stays listed this long so its tab can show how it ended. */
@@ -39,6 +40,9 @@ export class PtySession {
   private process: pty.IPty | null = null;
   private replay: string[] = [];
   private replayLength = 0;
+  /** The size it draws at now, for reading its output back as a terminal shows it. */
+  private cols = 120;
+  private rows = 32;
   private readonly listeners = new Set<PtyListener>();
   private readonly fallbackTimer: NodeJS.Timeout;
   private spawnedAtMs: number | null = null;
@@ -152,6 +156,8 @@ export class PtySession {
     if (!this.isRunning) return;
     const safeCols = Math.max(2, Math.min(1000, Math.floor(cols)));
     const safeRows = Math.max(1, Math.min(500, Math.floor(rows)));
+    this.cols = safeCols;
+    this.rows = safeRows;
     if (this.process) this.process.resize(safeCols, safeRows);
     else this.spawnProcess(safeCols, safeRows);
   }
@@ -184,6 +190,8 @@ export class PtySession {
     clearTimeout(this.fallbackTimer);
     if (this.process || !this.isRunning) return;
     try {
+      this.cols = cols;
+      this.rows = rows;
       this.process = pty.spawn(this.launch.file, this.launch.args, {
         name: "xterm-256color",
         cols,
@@ -208,9 +216,9 @@ export class PtySession {
     this.process.onExit(({ exitCode }) => this.markEnded(exitCode));
   }
 
-  /** The ANSI-free text it printed lately, as moon keeps a hook run's output. */
+  /** The text it printed lately, laid out as its terminal shows it: a hook run's kept output. */
   readPlainOutput(): string {
-    return stripTerminalCodes(this.readReplayOutput());
+    return renderTerminalText(this.readReplayOutput(), this.cols, this.rows);
   }
 
   private noteNotifications(data: string): void {

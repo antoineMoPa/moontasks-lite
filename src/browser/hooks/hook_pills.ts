@@ -7,7 +7,7 @@ import { HOOK_RUNS_IN_A_ROW_CAP, type BoardColumn, type BoardView, type RunView,
 import { describeScheduleEvery, describeSchedulePill, describeStartWord } from "../../hooks/hook_words.js";
 import type { BoardActions } from "../board_view.js";
 import { createElement, showMenu } from "../dom_helpers.js";
-import { describeRunHover, renderRunDot } from "../run_activity.js";
+import { renderTaskRunRow } from "../run_rows.js";
 import { isHookEditorOpenOn, openHookEditor, type HookEditorTarget } from "./hook_editor.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -90,14 +90,12 @@ export function renderBoardStrip(board: BoardView, actions: BoardActions): HTMLE
     return pill;
   });
   const boardTask = board.boardTask;
-  const runs = (boardTask?.runs ?? []).filter((run) => run.state !== "ended").map((run) => {
-    const row = createElement("button", { class: `card-run board-run ${run.state}`, title: describeRunHover(run, "open its terminal") },
-      renderRunDot(run), ` ${run.name}`, renderHookMark(run, null));
-    row.addEventListener("click", () => {
-      if (run.state === "running_here" && boardTask) actions.openRunTerminal(boardTask, run);
-    });
-    return row;
-  });
+  // The same rows as a card's, side by side: moon's board strip lists its runs as a card does.
+  // A hook's ended run leaves the strip for its schedule's past sessions.
+  const runs = boardTask
+    ? boardTask.runs.filter((run) => run.state !== "ended" || !run.startedByHook)
+      .map((run) => renderTaskRunRow(boardTask, run, actions))
+    : [];
   // moon's board `[start]`: always shown, unlike a card's, which waits for the pointer.
   const start = createElement("button", { class: "board-start", title: "Start an agent or a shell on the board, or a schedule" }, "[start]");
   start.addEventListener("click", (event) => {

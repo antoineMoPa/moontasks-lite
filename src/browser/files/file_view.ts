@@ -9,6 +9,7 @@
 import { createElement, showError } from "../dom_helpers.js";
 import { isEncryptedName, isJsonName, isMarkdownName, readFileName } from "../../files/file_names.js";
 import { CodeEditor } from "./code_editor.js";
+import { findWorkLogInsertion, NOW_MARKER } from "../../files/work_log_entry.js";
 import { filesApi, type FileKind, type FileRead } from "./files_api.js";
 import { FileTreeView, sharedFileTree } from "./file_tree.js";
 import { fillJsonTree } from "./json_tree.js";
@@ -56,6 +57,10 @@ export class FileView {
   private wasDirty = false;
   /** A line asked to be put on screen, once the text is there. */
   private lineToReveal: number | null = null;
+  /** A work log entry asked for, put in once the text is there. */
+  private workLogStampWaiting: string | null = null;
+  /** `edit --wait` from a shell (git's editor): the tab opens editing, caret in the text. */
+  private editingWaiting = false;
   /** The text the rendered page was last made from, so it is made again only when it changed. */
   private pageRenderedFrom: string | null = null;
   private readonly tree: FileTreeView;
@@ -164,6 +169,40 @@ export class FileView {
       this.error = error instanceof Error ? error.message : String(error);
     }
     this.drawFileView();
+    this.addWaitingWorkLogEntry();
+    this.startWaitingEditing();
+  }
+
+  /** Open the text editable, as soon as it is loaded. */
+  openForEditing(): void {
+    this.editingWaiting = true;
+    this.startWaitingEditing();
+  }
+
+  private startWaitingEditing(): void {
+    if (!this.editingWaiting || this.saved === null || this.kind !== "text") return;
+    this.editingWaiting = false;
+    if (!this.editing) this.switchToEditing();
+  }
+
+  /**
+   * classic moon's add_work_log_entry: a dated entry typed in above `#now#`, the tab editing
+   * with the caret under the rule. Typed, not written: saving stays the person's.
+   */
+  addWorkLogEntry(stamp: string): void {
+    this.workLogStampWaiting = stamp;
+    this.addWaitingWorkLogEntry();
+  }
+
+  private addWaitingWorkLogEntry(): void {
+    const stamp = this.workLogStampWaiting;
+    if (stamp === null || this.saved === null || this.kind !== "text") return;
+    this.workLogStampWaiting = null;
+    const editor = this.ensureCodeEditor();
+    const insertion = findWorkLogInsertion(editor.readText(), stamp);
+    if (!insertion) return showError(new Error(`no "${NOW_MARKER}" line in ${this.path}: a new entry goes in above it`));
+    if (!this.editing) this.switchToEditing();
+    editor.insertTextAt(insertion.at, insertion.header, insertion.caret);
   }
 
   /** Show the file as a read has it, the way opening it does (moon's take_what_is_on_disk). */

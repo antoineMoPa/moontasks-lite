@@ -61,9 +61,9 @@ export function renderFileRows(task: TaskCardView, refreshBoard: () => void): HT
   );
 }
 
-/** A review opens its pull request when the review names one by URL, else lite's review page. */
+/** A review opens its pull request when it names one, else lite's review page (its commit once committed). */
 function describeReviewLink(task: TaskCardView, review: ReviewView): { href: string; hover: string } {
-  if (review.pr && /^https?:\/\//.test(review.pr)) return { href: review.pr, hover: `Open ${review.pr}` };
+  if (review.prUrl) return { href: review.prUrl, hover: `Open ${review.prUrl}` };
   return { href: describeReviewUrl(task.id, review.status, review.fileName), hover: review.commit ? "Open this commit's review" : "Open these changes' review" };
 }
 

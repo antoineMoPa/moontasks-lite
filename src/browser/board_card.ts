@@ -1,17 +1,18 @@
 // One card on the board: title, notes, runs, files, reviews, tags and its offers, and the menu
 // a right click opens on it.
 
-import type { BoardView, ReviewView, RunView, TaskCardView } from "../board_types.js";
+import type { BoardView, ReviewView, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl, describeTaskFileUrl } from "./api_client.js";
 import { openReviewFromClick } from "./review_pane.js";
 import { describePullRequest } from "./task_pane_rows.js";
 import type { BoardActions, BoardViewState } from "./board_view.js";
 import { openTaskFileFromClick } from "./files/file_opening.js";
 import { openTaskHtmlFromClick } from "./web_pane.js";
-import { describeRunHover, renderRunDot } from "./run_activity.js";
+import { renderTaskRunRow } from "./run_rows.js";
 import { createElement, describeTrackerId, editTextInPlace, showError, showMenu } from "./dom_helpers.js";
-import { renderHookMark, renderHooksStoppedNote } from "./hooks/hook_pills.js";
+import { renderHooksStoppedNote } from "./hooks/hook_pills.js";
 import { renderCloseMark, renderConfirmingCloseMark } from "./card_close_marks.js";
+import { listWindowTaskIds } from "./card_window.js";
 import { applyCardClickToMarks, listMarkedTasksInBoardOrder, markOnlyTask } from "./board_marks.js";
 
 /** The column a card's menu finishes it in, by id as in moon (`MENU_FINISHES_IN`). */
@@ -39,7 +40,7 @@ export function renderCard(board: BoardView, task: TaskCardView, state: BoardVie
     : createElement("button", { class: "card-action card-add-notes" }, "[add notes]");
   notes.addEventListener("click", openPaneAt(".notes"));
   // moon: a hook's ended run is listed in its hook's past sessions, not on the card.
-  const runs = task.runs.filter((run) => run.state !== "ended" || !run.startedByHook).map((run) => renderCardRun(task, run, actions));
+  const runs = task.runs.filter((run) => run.state !== "ended" || !run.startedByHook).map((run) => renderTaskRunRow(task, run, actions));
   const tagsAction = createElement("button", { class: "card-action" }, "[tags]");
   tagsAction.addEventListener("click", openPaneAt(".tag-input"));
   const pills = task.tags.map((tag) => {
@@ -97,9 +98,8 @@ function renderStartButton(task: TaskCardView, actions: BoardActions): HTMLEleme
 
 /** The ids of the cards the card's column shows, top to bottom: what the eye sees between two. */
 function listShownCardIdsOfColumn(card: HTMLElement): string[] {
-  const list = card.closest(".card-list");
-  if (!list) return [];
-  return [...list.querySelectorAll<HTMLElement>(".card")].map((other) => other.dataset.taskId ?? "");
+  const list = card.closest<HTMLElement>(".card-list");
+  return list ? listWindowTaskIds(list) : [];
 }
 
 /**
@@ -198,7 +198,7 @@ function renderCardReviews(task: TaskCardView, actions: BoardActions): HTMLEleme
     openReviewFromClick(event, summary.getAttribute("href")!, tabTitle);
   });
   const rows = task.reviews.map((review) => {
-    const prUrl = review.pr && /^https?:\/\//.test(review.pr) ? review.pr : null;
+    const prUrl = review.prUrl ?? null;
     const href = prUrl ?? describeReviewUrl(task.id, review.status, review.fileName);
     const subject = review.subject || describePullRequest(review.pr) || (review.branch ? `#${review.branch}` : "");
     const link = createElement(
@@ -255,58 +255,4 @@ const FIXED_TAG_STYLES: Record<string, string> = {
 /** A tag pill's inline style: its fixed colors, or a hue its letters settle on. */
 export function describeTagStyle(tag: string): string {
   return FIXED_TAG_STYLES[tag] ?? `--tag-hue:${hueOfTag(tag)}`;
-}
-
-/**
- * One run as moon lists it on a card: dot, name, hook mark. A going run opens its terminal; an
- * ended agent run is muted, with a hollow dot, and a click on it - or on its [resume] - starts
- * it again where it left off.
- */
-function renderCardRun(task: TaskCardView, run: RunView, actions: BoardActions): HTMLElement {
-  const resume = () => api.resumeRun(task.id, run.id).then(({ terminalId }) => {
-    actions.refreshBoard();
-    actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
-  }, showError);
-  const hover = run.canResume
-    ? "Start this agent again where it left off"
-    : run.state === "ended" ? "This run has ended" : describeRunHover(run, "open its terminal");
-  const row = createElement(
-    "button",
-    { class: `card-run ${run.state}${run.canResume ? " resumable" : ""}`, title: hover },
-    renderRunDot(run),
-    ` ${run.name}`,
-    renderHookMark(run, null),
-  );
-  row.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (run.state === "running_here") actions.openRunTerminal(task, run);
-    else if (run.canResume) void resume();
-  });
-  let resumeButton: HTMLElement | null = null;
-  if (run.canResume) {
-    resumeButton = createElement("button", { class: "card-run-resume", title: hover }, "[resume]");
-    resumeButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      void resume();
-    });
-  }
-  return createElement("div", { class: "card-row" }, row, resumeButton, renderRunCloseMark(task, run, actions));
-}
-
-/** moon's × on a run row: a running one asks first, since ending it stops the agent. */
-function renderRunCloseMark(task: TaskCardView, run: RunView, actions: BoardActions): HTMLElement {
-  const removeRun = () => api.removeRunOfTask(task.id, run.id).then(actions.refreshBoard, showError);
-  if (run.state === "running_elsewhere") {
-    return renderCloseMark("Take this run off the task, where it goes on going", removeRun);
-  }
-  if (run.state === "ended") {
-    return renderConfirmingCloseMark("Take this run off the task", "remove", "this takes the run off the task for good", removeRun);
-  }
-  const isShell = run.kind === "shell";
-  return renderConfirmingCloseMark(
-    isShell ? "Close this shell" : "End this run and take it off the task",
-    isShell ? "close" : "end",
-    isShell ? "this ends the shell and what runs in it" : "this stops the agent and takes the run off the task",
-    removeRun,
-  );
 }

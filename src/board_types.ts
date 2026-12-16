@@ -63,6 +63,8 @@ export interface ReviewView {
   repo?: string;
   branch?: string;
   pr?: string;
+  /** The pull request's web page: `pr` when it is a URL, else its number on the repo's origin. */
+  prUrl?: string;
   commit?: string;
 }
 
@@ -221,7 +223,12 @@ export type TerminalServerMessage =
 export type BoardEventMessage =
   | { type: "board_changed" }
   | { type: "terminals_changed" }
-  | { type: "browser_rebuilt" };
+  | { type: "browser_rebuilt" }
+  /** `moontasks-lite edit` / `moon edit`: open this repo file (forward slashes) in a file tab. */
+  | { type: "open_file"; path: string; line: number | null; editing: boolean };
+
+/** What a page tells the server on /events: the paths of its open file tabs (`edit --wait`). */
+export type BoardPageMessage = { type: "file_tabs"; paths: string[] };
 
 // ---- Review: a task's change as a diff, and comments on its lines ----
 

@@ -5,17 +5,25 @@ import type { TaskFileView } from "../../board_types.js";
 import { readExtension } from "../../files/file_names.js";
 
 export const OPEN_FILE_EVENT = "moontasks:open-file";
+/** The paths of the page's open file tabs changed: detail is `string[]` (for `edit --wait`). */
+export const FILE_TABS_CHANGED_EVENT = "moontasks:file-tabs-changed";
 
 export interface OpenFileRequest {
   /** From the repo root, forward slashes. */
   path: string;
   /** A line to put on screen, from 1 (a content search's match). */
   line?: number;
+  /** A work log entry to put in, headed by this stamp - see work_log_entry.ts. */
+  workLogStamp?: string;
+  /** `path` is absolute: a file a shell granted (`edit` on .git/COMMIT_EDITMSG, or outside the repo). */
+  absolute?: boolean;
+  /** Open it editable (`edit --wait`: an editor someone waits on). */
+  editing?: boolean;
 }
 
 /** Open a repo file in a file tab, or bring its tab forward (at `line`, when given). */
-export function openFileInTab(path: string, line?: number): void {
-  document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail: { path, line } }));
+export function openFileInTab(path: string, line?: number, workLogStamp?: string): void {
+  document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail: { path, line, workLogStamp } }));
 }
 
 /**
@@ -23,6 +31,12 @@ export function openFileInTab(path: string, line?: number): void {
  * documents that are not text or a picture; the rest opens in a tab.
  */
 const OPENED_IN_THE_BROWSER = new Set(["html", "htm", "pdf", "mp4", "webm", "mov", "zip", "xlsx", "docx", "pptx", "key", "numbers", "pages"]);
+
+/** A file a shell asked for with `edit`: a repo path, or the absolute path the server granted. */
+export function openFileFromShell(path: string, line: number | null, editing: boolean): void {
+  const detail: OpenFileRequest = { path, line: line ?? undefined, absolute: path.startsWith("/"), editing };
+  document.dispatchEvent(new CustomEvent<OpenFileRequest>(OPEN_FILE_EVENT, { detail }));
+}
 
 /** The repo path of a card's file, when it opens in a file tab; null for the browser tab. */
 export function describeTaskFileRepoPath(repoPath: string, file: TaskFileView): string | null {

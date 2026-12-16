@@ -9,6 +9,7 @@ import {
   findTaskDir,
   normalizeTag,
   nowUnix,
+  isTaskIdValid,
   readTaskMetadata,
   updateTaskMetadata,
   writeTaskMetadata,
@@ -46,7 +47,7 @@ export function listCardTasks(repoPath: string): StoredTask[] {
   const today = new Date().toISOString().slice(0, 10);
   const tasks: StoredTask[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    if (!entry.isDirectory() || !isTaskIdValid(entry.name)) continue;
     const metadata = readTaskMetadata(repoPath, entry.name);
     if (!metadata || typeof metadata.status !== "string") continue;
     if (metadata.appears_on && metadata.appears_on > today) continue;

@@ -1,0 +1,35 @@
+/* Classic moon's toasts, status bar and messages pane (dark palette, theme.rs dark()):
+   panel #171d27, line #303b4b, ink #edf3fb, muted #a9b6c4, accent_2 #7ed0c2, warn #ff8d83,
+   header_bg #10141c, row_hover_bg #212834. SMALL_SIZE is 11 px. */
+:root { --msg-panel: #171d27; --msg-line: #303b4b; --msg-ink: #edf3fb; --msg-muted: #a9b6c4; --msg-note: #7ed0c2; --msg-warn: #ff8d83; --msg-bar-bg: #10141c; --msg-bar-hover: #212834; --msg-bar-height: 24px; }
+
+/* The thin × of widgets::close_button. */
+.message-close { flex: none; width: 12px; height: 12px; display: grid; place-items: center; color: var(--msg-muted); }
+.message-close:hover { color: var(--msg-warn); }
+.message-close svg { display: block; }
+
+/* draw_toasts: anchored left-bottom 14 px in, clear of the status bar, up to 40% wide or 420 px. */
+.message-toasts { position: fixed; left: 14px; bottom: 14px; z-index: 40; display: flex; flex-direction: column; gap: 5px; max-width: min(40vw, 420px); pointer-events: none; }
+body:has(> .status-bar) .message-toasts { bottom: calc(14px + var(--msg-bar-height)); }
+.message-toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--msg-panel); border: 1px solid var(--msg-line); border-radius: 6px; color: var(--msg-ink); font-size: 13px; }
+.message-toast-stripe { flex: none; width: 3px; height: 15px; border-radius: 2px; background: var(--msg-note); }
+.message-toast[data-kind="error"] .message-toast-stripe { background: var(--msg-warn); }
+.message-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* status_bar.rs: BAR_HEIGHT 24, header_bg, 10×3 margin, row_hover_bg under the pointer, no top line. */
+.status-bar { flex: 0 0 var(--msg-bar-height); height: var(--msg-bar-height); display: flex; align-items: center; gap: 6px; padding: 3px 10px; background: var(--msg-bar-bg); cursor: pointer; font-size: 11px; user-select: none; min-width: 0; }
+.status-bar:hover { background: var(--msg-bar-hover); }
+.status-bar-clock { flex: none; font-family: ui-monospace, Menlo, monospace; color: var(--msg-muted); }
+.status-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--msg-muted); }
+.status-bar-text[data-kind="error"] { color: var(--msg-warn); }
+
+/* messages.rs draw: 12×10 margin, "Messages (n)" small and muted, a divider, then the log. */
+.messages-pane { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 10px 12px; background: var(--msg-panel); }
+.messages-heading { font-size: 11px; color: var(--msg-muted); padding-bottom: 4px; }
+.messages-divider { flex: none; height: 1px; background: var(--msg-line); margin-bottom: 6px; }
+.messages-list { flex: 1; min-height: 0; overflow-y: auto; }
+.messages-empty { font-size: 11px; color: var(--msg-muted); }
+.messages-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 2px; }
+.messages-clock { flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 11px; line-height: 18px; color: var(--msg-muted); }
+.messages-text { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--msg-ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.messages-text[data-kind="error"] { color: var(--msg-warn); }

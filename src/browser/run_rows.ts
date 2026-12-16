@@ -24,7 +24,8 @@ export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActi
     "button",
     { class: `card-run ${run.state}${run.canResume ? " resumable" : ""}`, title: hover },
     renderRunDot(run),
-    ` ${run.name}`,
+    " ",
+    createElement("span", { class: "card-run-name" }, run.name),
     renderHookMark(run, null),
   );
   row.addEventListener("click", (event) => {

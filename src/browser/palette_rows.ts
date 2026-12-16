@@ -3,6 +3,7 @@
 
 import { PROJECT_COMMANDS } from "../board_types.js";
 import { openProjectSettings } from "./project/project_pane.js";
+import { openMessagesTab } from "./messages/message_pane.js";
 import { openSwitchProjectScreen } from "./project/project_switch.js";
 import { restartBoardServer } from "./server_restart.js";
 import { canTargetRunCommand, describeProjectCommand, readProject, runProjectCommand } from "./project/project_state.js";
@@ -138,6 +139,7 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
   // moon's work_log_commands: `wl` is the short name the palette is typed with.
   rows.push(command("OpenWorkLog", "work log", "Open work log", openWorkLogAtNewEntry));
   rows.push(command("OpenWorkLog", "wl", "Open work log", openWorkLogAtNewEntry));
+  rows.push(command("OpenPane(Messages)", "messages", "Open every message this window has posted", openMessagesTab));
   rows.push(command("OpenWire", "wire", "Open what the board's agents have posted to each other", openWireTab));
   rows.push(command("OpenPane(Submodules)", "submodules", "Open the submodules of this repo, and the reviews of the changed ones", openSubmodulesPane));
   // Changed submodules are further reviews the user can open beside this one.

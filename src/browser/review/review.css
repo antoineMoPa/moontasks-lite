@@ -182,7 +182,6 @@ code { font-family: var(--font-code); }
 .orphans .inline-comment { margin-left: 0; }
 .orphans pre { font: var(--small-size)/1.4 var(--font-code); color: var(--muted); margin-top: 4px; white-space: pre-wrap; }
 .empty-review { color: var(--muted); padding: 24px 4px; }
-.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #3b1d1d; color: #ffd0d0; border: 1px solid var(--warn); padding: 8px 14px; border-radius: 7px; z-index: 20; }
 
 /* ===== long lines scroll sideways, per hunk (moon hunks/sideways.rs): the numbers and the
    +/- marker stay put, only the code slides; the bar shows while the pointer is on the card ===== */
@@ -205,7 +204,6 @@ code { font-family: var(--font-code); }
 .file-title__path { user-select: text; cursor: text; }
 .file-title__moved { font-size: var(--small-size); color: var(--muted); }
 .header__repo { cursor: pointer; } .header__repo:hover { color: var(--accent); }
-.toast--notice { background: var(--panel); color: var(--ink); border-color: var(--line); }
 
 /* ===== commit panel: moon's commit pane, down the right ===== */
 .body--committing { grid-template-columns: var(--sidebar-w) 1fr var(--minimap-w) var(--commit-w, 420px); }

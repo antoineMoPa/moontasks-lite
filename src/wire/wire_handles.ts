@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { findTasksRoot } from "../store/board_file.js";
-import { METADATA_FILE_NAME } from "../store/task_metadata.js";
+import { isTaskIdValid, METADATA_FILE_NAME } from "../store/task_metadata.js";
 
 const UUID_LENGTH = 36;
 const UUID_DASHES = [8, 13, 18, 23];
@@ -35,7 +35,7 @@ export function listTaskFolderIds(repoPath: string): string[] {
   if (!existsSync(root)) return [];
   const ids: string[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || !isTaskIdValid(entry.name)) continue;
     const metadataPath = join(root, entry.name, METADATA_FILE_NAME);
     if (existsSync(metadataPath) && statSync(metadataPath).isFile()) ids.push(entry.name);
   }

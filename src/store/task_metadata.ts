@@ -7,10 +7,17 @@ import { findTasksRoot, UserError, writeJsonAtomically } from "./board_file.js";
 
 export const METADATA_FILE_NAME = "metadata.json";
 
+/**
+ * A task id is a folder name: nothing that could step out of `.moontasks/`. Letters and digits
+ * of any script pass, as slugOfTitle keeps them: "café" makes a folder too. A shell glob that
+ * matched nothing (`mkdir -p` with `att-1097-*` in its path) leaves a folder that is no task.
+ */
+export function isTaskIdValid(taskId: string): boolean {
+  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*$/u.test(taskId);
+}
+
 export function findTaskDir(repoPath: string, taskId: string): string {
-  // A task id is a folder name: refuse anything that could step out of `.moontasks/`. Letters
-  // and digits of any script pass, as slugOfTitle keeps them: "café" makes a folder too.
-  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*$/u.test(taskId)) throw new UserError(`no task ${taskId}`);
+  if (!isTaskIdValid(taskId)) throw new UserError(`no task ${taskId}`);
   return join(findTasksRoot(repoPath), taskId);
 }
 

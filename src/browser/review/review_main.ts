@@ -6,7 +6,7 @@ import "./review.css";
 import type { CommentTarget, DiffFile, ReviewComment, ReviewPageData } from "../../board_types.js";
 import { api, type ReviewRef, requestShellAtRepo } from "../api_client.js";
 import { OPEN_FILE_EVENT, type OpenFileRequest } from "../files/file_opening.js";
-import { createElement, showError } from "../dom_helpers.js";
+import { createElement, showError, showNote as showNotice } from "../dom_helpers.js";
 import { drawReviewMinimap } from "./review_minimap.js";
 import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
@@ -112,12 +112,6 @@ function startShellFromRepoName(): void {
     return;
   }
   requestShellAtRepo(reviewRef.repo ?? ".");
-}
-
-function showNotice(text: string): void {
-  const notice = createElement("div", { class: "toast toast--notice" }, text);
-  document.body.append(notice);
-  setTimeout(() => notice.remove(), 3500);
 }
 
 async function reloadReview(): Promise<void> {

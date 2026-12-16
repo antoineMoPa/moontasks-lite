@@ -22,6 +22,7 @@ import { installWireTab } from "./wire/wire_tab.js";
 import { installDesktopWindow } from "./desktop_window.js";
 import { createAppMenuBar } from "./menu/app_menus.js";
 import { installProjectPane } from "./project/project_pane.js";
+import { installMessages } from "./messages/message_pane.js";
 import { installProjectState, OPEN_BUILD_TERMINAL_EVENT } from "./project/project_state.js";
 
 type Tab =
@@ -436,6 +437,7 @@ installWireTab({ layout, frames, openSidePane });
 installDesktopWindow();
 installProjectState();
 installProjectPane({ layout, frames, openSidePane });
+installMessages({ layout, frames, openSidePane });
 document.getElementById("menu-bar-slot")!.replaceWith(createAppMenuBar({
   focusFilter: () => filterInput.focus(),
   closeActiveTab: () => frames.closeActiveFrameTab(),

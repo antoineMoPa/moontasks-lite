@@ -1,5 +1,7 @@
 // Small DOM helpers shared by the views.
 
+import { postMessage } from "./messages/message_toasts.js";
+
 type Child = Node | string | null | undefined | false;
 
 export function createElement<K extends keyof HTMLElementTagNameMap>(
@@ -103,10 +105,14 @@ export function showMenu(anchor: HTMLElement, items: Array<[string, () => void]>
   setTimeout(() => document.addEventListener("click", () => menu.remove(), { once: true }));
 }
 
+/** A failure: a red-striped toast, written in the message buffer (classic moon's ToastKind::Error). */
 export function showError(error: unknown): void {
-  const toast = createElement("div", { class: "toast" }, error instanceof Error ? error.message : String(error));
-  document.body.append(toast);
-  setTimeout(() => toast.remove(), 4000);
+  postMessage("error", error instanceof Error ? error.message : String(error));
+}
+
+/** A note: a teal-striped toast, written in the message buffer (classic moon's ToastKind::Info). */
+export function showNote(text: string): void {
+  postMessage("info", text);
 }
 
 /** The issue id a tracker URL names: `BM-3343`, `moon#12`, or the URL's last part. */

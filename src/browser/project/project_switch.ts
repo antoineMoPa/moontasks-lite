@@ -5,7 +5,7 @@
 // Picking a project sends the window to that repo's board (see src/project/project_switch.ts).
 
 import type { RecentProject } from "../../board_types.js";
-import { createElement, showError as showToast } from "../dom_helpers.js";
+import { createElement, showNote } from "../dom_helpers.js";
 import "./project_switch.css";
 
 /** moon's elide_path at 52 characters, under each recent project's name. */
@@ -117,7 +117,7 @@ export function openSwitchProjectScreen(): void {
       const answer = await requestSwitchJson<SwitchAnswer>("POST", "/api/projects/switch", { path, create });
       if (answer.url) window.location.href = answer.url;
       else closeSwitchProjectScreen();
-      if (answer.openedWindow) showToast(`${path} opened in its own window: its server predates Switch Project…`);
+      if (answer.openedWindow) showNote(`${path} opened in its own window: its server predates Switch Project…`);
     } catch (failure) {
       screen.replaceChildren(column);
       showError(failure instanceof Error ? failure.message : String(failure));

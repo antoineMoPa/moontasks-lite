@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -33,6 +33,15 @@ test("new cards go to the end asked for", () => {
   createTaskFolder(repo, "second", "todo", "bottom");
   createTaskFolder(repo, "zeroth", "todo", "top");
   assert.deepEqual(readColumnTitles(repo, "todo"), ["zeroth", "first", "second"]);
+});
+
+test("a folder a shell glob left in .moontasks/ is skipped, not an error for the whole board", () => {
+  const repo = createEmptyRepo();
+  createTaskFolder(repo, "real", "todo", "bottom");
+  // `mkdir -p .moontasks/att-1097-*/qa` when the glob matches nothing.
+  mkdirSync(join(repo, ".moontasks", "att-1097-*", "qa"), { recursive: true });
+  writeFileSync(join(repo, ".moontasks", "att-1097-*", "metadata.json"), JSON.stringify({ title: "stray", status: "todo" }));
+  assert.deepEqual(readColumnTitles(repo, "todo"), ["real"]);
 });
 
 test("moving renumbers the column, and DONE takes arrivals at the top", () => {

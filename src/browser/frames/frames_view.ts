@@ -116,7 +116,9 @@ export class FramesView {
 
   renderWorkspace(): void {
     const restoreFocus = captureFocusInside(this.host);
+    const restoreScrolls = captureScrollsInside(this.host);
     this.host.replaceChildren(this.buildNode(this.layout.root, []));
+    restoreScrolls();
     restoreFocus();
     this.paintDropHints();
     this.tellPanesWhetherShown();
@@ -509,6 +511,23 @@ export class FramesView {
     for (const index of path) element = (element?.querySelectorAll<HTMLElement>(":scope > .fr-child")[index]?.firstElementChild as HTMLElement | null) ?? null;
     return element;
   }
+}
+
+/**
+ * A moved element also forgets how far it was scrolled: the board would jump back to its first
+ * column whenever a pane opens or comes forward. Returns what scrolls them all back.
+ */
+function captureScrollsInside(host: HTMLElement): () => void {
+  const scrolled = [...host.querySelectorAll<HTMLElement>("*")]
+    .filter((element) => element.scrollTop !== 0 || element.scrollLeft !== 0)
+    .map((element) => ({ element, top: element.scrollTop, left: element.scrollLeft }));
+  return () => {
+    for (const { element, top, left } of scrolled) {
+      if (!element.isConnected) continue;
+      element.scrollTop = top;
+      element.scrollLeft = left;
+    }
+  };
 }
 
 /**

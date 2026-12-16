@@ -47,8 +47,14 @@
 .file-error { flex: none; color: var(--ft-warn); padding: 6px 0; font-size: 12.5px; white-space: pre-wrap; }
 .file-content { flex: 1; min-height: 0; position: relative; margin-top: 4px; }
 .file-content > * { position: absolute; inset: 0; overflow: auto; }
-.file-editor { overflow: hidden; }
-.file-editor .cm-editor { height: 100%; }
+.file-editor { display: flex; overflow: hidden; }
+.file-editor .cm-editor { flex: 1; min-width: 0; height: 100%; }
+/* Classic moon's minimap: 90px, at 45% until the pointer is on it; the slider is muted × 0.25, × 1.6 when lit. */
+.text-minimap { flex: none; width: min(90px, 33.33%); position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
+.text-minimap-lines { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .45; transition: opacity .15s linear; }
+.text-minimap-slider { position: absolute; left: 0; right: 0; background: rgba(169,182,196,.1125); transition: background-color .15s linear; }
+.text-minimap:hover .text-minimap-lines, .text-minimap.dragging .text-minimap-lines { opacity: 1; }
+.text-minimap:hover .text-minimap-slider, .text-minimap.dragging .text-minimap-slider { background: rgba(169,182,196,.4); }
 .file-status { display: flex; padding: 8px 0; color: var(--ft-muted); font-size: 12.5px; }
 .file-spinner { width: 14px; height: 14px; border: 2px solid var(--ft-line); border-top-color: var(--ft-accent); border-radius: 50%; animation: file-spin .8s linear infinite; display: inline-block; }
 @keyframes file-spin { to { transform: rotate(360deg); } }

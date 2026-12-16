@@ -35,10 +35,7 @@ export function installFileTabs(host: FileTabsHost): void {
     if (payload.marker === marker && payload.hover === hover) return;
     payload.marker = marker;
     payload.hover = hover;
-    // Redrawing the strips moves the pane elements, which drops the caret: put it back.
-    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    host.frames.renderWorkspace();
-    if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    host.frames.refreshPaneTab(tab.paneId);
   };
 
   const openFileTab = (path: string, line?: number, workLogStamp?: string, editing = false) => {

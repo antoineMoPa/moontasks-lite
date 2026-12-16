@@ -1,7 +1,10 @@
 # moontasks-lite
 
-A task board where each card can run a coding agent (Claude, Codex) or a shell.
-It works on the same `.moontasks/` folder as [moontasks](https://antoinemopa.github.io/moontasks/).
+A lightweight kanban board agent multiplexer for running multiple agents, reviewing code and running hooks on schedules.
+
+[![The live demo: a board of tasks beside an agent's terminal](site/assets/demo-screenshot.png)](https://antoinemopa.github.io/moontasks-lite/demo/)
+
+[Try the live demo](https://antoinemopa.github.io/moontasks-lite/demo/) in your browser. Its agents are decoys.
 
 ## Start
 
@@ -33,3 +36,7 @@ Both reload when you save a file. `npm test` runs the tests.
 - Closing the window or tab leaves your agents running. Open the board again to get back to them.
 - In a browser, `Alt+W` closes a tab and `Alt+T` opens a shell. In the window, `⌘W` and `⌘T` do.
 - `npx moontasks-lite --help` lists the options.
+
+## Rust/egui version
+
+[moontasks](https://antoinemopa.github.io/moontasks/)

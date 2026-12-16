@@ -23,6 +23,7 @@ import { css } from "@codemirror/lang-css";
 import { html } from "@codemirror/lang-html";
 import { yaml } from "@codemirror/lang-yaml";
 import { readExtension, readFileName } from "../../files/file_names.js";
+import { TextMinimap } from "./text_minimap.js";
 
 /** moon's SyntaxInks, dark. */
 const INKS = {
@@ -117,6 +118,7 @@ export interface CodeEditorHooks {
 export class CodeEditor {
   readonly view: EditorView;
   private readonly editable = new Compartment();
+  private readonly minimap: TextMinimap;
 
   constructor(parent: HTMLElement, filePath: string, hooks: CodeEditorHooks) {
     this.view = new EditorView({
@@ -146,27 +148,30 @@ export class CodeEditor {
           ]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) hooks.onTextChanged();
+            if (update.docChanged || update.geometryChanged) this.minimap.scheduleDrawing();
           }),
         ],
       }),
     });
+    this.minimap = new TextMinimap(parent, this.view);
   }
 
   readText(): string {
     return this.view.state.doc.toString();
   }
 
-  /** Put a whole new text in, keeping the scroll near where it was; not an undoable edit. */
-  replaceText(text: string): void {
-    if (text === this.readText()) return;
-    const top = this.view.scrollDOM.scrollTop;
-    const caret = Math.min(this.view.state.selection.main.head, text.length);
-    this.view.dispatch({
-      changes: { from: 0, to: this.view.state.doc.length, insert: text },
-      selection: { anchor: caret },
-      annotations: [],
-    });
-    this.view.scrollDOM.scrollTop = top;
+  /** Show a new text by changing only the part that differs, so the caret and scroll stay. */
+  replaceText(written: string): void {
+    const old = this.readText();
+    // The editor holds every line break as \n: compare against the same.
+    const text = written.replace(/\r\n?/g, "\n");
+    if (text === old) return;
+    const shorter = Math.min(old.length, text.length);
+    let start = 0;
+    while (start < shorter && old[start] === text[start]) start += 1;
+    let same = 0;
+    while (same < shorter - start && old[old.length - 1 - same] === text[text.length - 1 - same]) same += 1;
+    this.view.dispatch({ changes: { from: start, to: old.length - same, insert: text.slice(start, text.length - same) } });
   }
 
   /** Scroll line `line` (from 1) to the middle and select it. */
@@ -193,6 +198,7 @@ export class CodeEditor {
   }
 
   destroyEditor(): void {
+    this.minimap.destroyMinimap();
     this.view.destroy();
   }
 }

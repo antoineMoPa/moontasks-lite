@@ -63,6 +63,15 @@ interface DividerDrag {
 
 const contains = (rect: DOMRect, at: Point) => at.x >= rect.left && at.x < rect.right && at.y >= rect.top && at.y < rect.bottom;
 
+function describeTabHover(pane: FramePane): string {
+  const hover = pane.hover ?? pane.title;
+  return pane.onPaneRenamed ? `${hover}\ndouble click to rename` : hover;
+}
+
+function createTabMarker(): HTMLElement {
+  return Object.assign(document.createElement("span"), { className: "fr-marker" });
+}
+
 /** Which part of a frame a point is over: the strip joins tabs, edge bands split, deep inside joins. */
 function pickDropSide(rect: DOMRect, at: Point): DropSide | null {
   if (!contains(rect, at)) return null;
@@ -123,6 +132,20 @@ export class FramesView {
     this.paintDropHints();
     this.tellPanesWhetherShown();
     this.tellHostWhenFrontPaneChanges();
+  }
+
+  /**
+   * Shows a pane's changed marker and hover on its tab, in place: a rebuild moves every pane's
+   * element, and in WebKit (the desktop window) a moved editor loses its caret.
+   */
+  refreshPaneTab(paneId: Id): void {
+    const pane = this.layout.panes.get(paneId);
+    const tab = this.host.querySelector<HTMLElement>(`.fr-tab[data-pane="${paneId}"]`);
+    if (!pane || !tab) return;
+    tab.title = describeTabHover(pane);
+    const marker = tab.querySelector(":scope > .fr-marker");
+    if (pane.marker && !marker) tab.prepend(createTabMarker());
+    else if (!pane.marker) marker?.remove();
   }
 
   /** Opens a pane, or brings it forward if open: the caller keeps the id to find it again. */
@@ -250,12 +273,11 @@ export class FramesView {
     const element = document.createElement("div");
     element.className = `fr-tab${pane.closable ? " closable" : ""}${selected ? " selected" : ""}${slot ? " slot" : ""}`;
     element.dataset.pane = String(paneId);
-    element.title = pane.hover ?? pane.title;
-    if (pane.marker) element.append(Object.assign(document.createElement("span"), { className: "fr-marker" }));
+    element.title = describeTabHover(pane);
+    if (pane.marker) element.append(createTabMarker());
     const title = Object.assign(document.createElement("span"), { className: "fr-title", textContent: pane.title });
     element.append(title);
     if (shortcut) element.append(Object.assign(document.createElement("span"), { className: "fr-shortcut", textContent: shortcut }));
-    if (pane.onPaneRenamed) element.title = `${pane.hover ?? pane.title}\ndouble click to rename`;
     if (pane.closable) {
       const close = document.createElement("span");
       close.className = "fr-close";
@@ -540,12 +562,14 @@ function captureFocusInside(host: HTMLElement): () => void {
   if (!(focused instanceof HTMLElement) || focused === host || !host.contains(focused)) return () => undefined;
   const field = focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement ? focused : null;
   const selection = field ? [field.selectionStart, field.selectionEnd, field.selectionDirection] as const : null;
+  const restoreEditorSelection = focused.isContentEditable ? captureDomSelection() : null;
   const { scrollTop, scrollLeft } = focused;
   return () => {
     if (!focused.isConnected || document.activeElement === focused) return;
     focused.focus({ preventScroll: true });
     focused.scrollTop = scrollTop;
     focused.scrollLeft = scrollLeft;
+    restoreEditorSelection?.();
     if (field && selection && selection[0] !== null && selection[1] !== null) {
       try {
         field.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
@@ -553,5 +577,15 @@ function captureFocusInside(host: HTMLElement): () => void {
         // Inputs such as type=number have no caret to put back.
       }
     }
+  };
+}
+
+/** An editor's caret is the page's selection: WebKit puts it at the text's start on focus. */
+function captureDomSelection(): (() => void) | null {
+  const selection = document.getSelection();
+  if (!selection?.anchorNode || !selection.focusNode) return null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  return () => {
+    if (anchorNode.isConnected && focusNode.isConnected) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   };
 }

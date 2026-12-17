@@ -61,6 +61,18 @@ export function encodeShellEditingChord(event: ChordKey, macos: boolean): string
   return null;
 }
 
+/**
+ * Whether a key is Ctrl and a letter typed in a terminal: the program's key (⌃K cuts the rest of
+ * the line, ⌃R searches the history), which no chord of the page takes. ⌘, Alt and Ctrl+Shift
+ * chords still reach the page from a terminal.
+ */
+export function isControlKeyTypedInTerminal(event: KeyboardEvent): boolean {
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+  // The code too: a Cyrillic layout types л on the K key.
+  if (!/^[a-z]$/i.test(event.key) && !/^Key[A-Z]$/.test(event.code)) return false;
+  return event.target instanceof Element && !!event.target.closest(".terminal-tab");
+}
+
 /** Send the shell editing chords before wterm's own key handler sees them. */
 export function installShellEditingChords(terminal: WTerm, sendTypedInput: (data: string) => void): () => void {
   const macos = /Mac|iPhone|iPad/.test(navigator.platform);

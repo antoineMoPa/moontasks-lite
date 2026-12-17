@@ -86,11 +86,14 @@ function selectAllTextOf(element: HTMLElement): void {
 }
 
 /** A small menu under `anchor`; a click anywhere else closes it. */
-export function showMenu(anchor: HTMLElement, items: Array<[string, () => void]>): void {
+/** A menu's row: its label, what it does, and what hovering it says. */
+export type MenuItem = [label: string, action: () => void, hover?: string];
+
+export function showMenu(anchor: HTMLElement, items: MenuItem[]): void {
   document.querySelector(".menu")?.remove();
   const menu = createElement("div", { class: "menu" });
-  for (const [label, action] of items) {
-    const item = createElement("button", { class: "menu-item" }, label);
+  for (const [label, action, hover] of items) {
+    const item = createElement("button", { class: "menu-item", ...(hover ? { title: hover } : {}) }, label);
     item.addEventListener("click", (event) => {
       event.stopPropagation();
       menu.remove();

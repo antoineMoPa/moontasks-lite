@@ -9,6 +9,7 @@ import type {
   RunView,
   StartableAgent,
   StartedRun,
+  StartFolder,
   TaskResource,
 } from "../board_types.js";
 import { UserError } from "../store/board_file.js";
@@ -39,8 +40,12 @@ export class AgentRuns {
     private readonly ptys: PtyRegistry,
   ) {}
 
-  /** `prompt`, when given, is the agent's first message: comments sent from a review. */
-  startRunOnTask(taskId: string, agent: StartableAgent, prompt?: string): StartedRun {
+  /**
+   * `prompt`, when given, is the agent's first message: comments sent from a review.
+   * `opensIn` is for a shell: the repo, or the task's own folder, where its notes and brief are.
+   */
+  startRunOnTask(taskId: string, agent: StartableAgent, prompt?: string, opensIn: StartFolder = "repo"): StartedRun {
+    if (opensIn === "task_folder" && agent !== "shell") throw new UserError("only a shell opens in the task folder");
     // The board's `[start]` makes the board task on a board that has none yet, as moon does.
     if (taskId === BOARD_TASK_ID) ensureBoardTask(this.repoPath);
     const metadata = readTaskMetadata(this.repoPath, taskId);
@@ -55,7 +60,9 @@ export class AgentRuns {
         ? null
         : this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
     const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief!, describeLiteMcpServer()), ...(prompt ? [prompt] : [])];
-    const session = this.ptys.startSession(this.buildLaunch(taskId, agent, args));
+    const launch = this.buildLaunch(taskId, agent, args);
+    if (opensIn === "task_folder") launch.cwd = findTaskDir(this.repoPath, taskId);
+    const session = this.ptys.startSession(launch);
     if (agent !== "shell") {
       this.ptys.redrawBoardWhenQuiet(session);
       // moon types the card's title into the agent's box, never with Enter.

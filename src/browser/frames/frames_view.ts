@@ -177,6 +177,18 @@ export class FramesView {
     this.app.onLayoutChanged?.();
   }
 
+  /** Puts another pane in this one's tab, in the same place of the same frame, and brings it forward. */
+  replaceFramePane(paneId: Id, next: FramePane): void {
+    const replaced = this.layout.panes.get(paneId);
+    if (!replaced) return;
+    this.layout.panes.set(paneId, next);
+    this.shownPanes.delete(paneId);
+    replaced.element.remove();
+    replaced.onPaneClosed?.();
+    this.focusFramePane(paneId);
+    this.app.onLayoutChanged?.();
+  }
+
   /** moon's `follow_task_in_front`: only a change counts, so marks made afterwards stay. */
   private tellHostWhenFrontPaneChanges(): void {
     if (this.drag?.active) return;

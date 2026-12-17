@@ -2,13 +2,14 @@
 // terminals beside it.
 
 import "@wterm/dom/css";
-import type { BoardEventMessage, BoardPageMessage, BoardView, RunView, StartableAgent, TaskCardView } from "../board_types.js";
+import type { BoardEventMessage, BoardPageMessage, BoardView, RunView, StartableAgent, StartedRun, TaskCardView } from "../board_types.js";
 import { api, OPEN_SHELL_EVENT, openSocket } from "./api_client.js";
 import { createBoardMarks, markOnlyTask } from "./board_marks.js";
 import { paintBoardMarks, renderBoardView, type BoardActions, type BoardViewState, type TaskRef } from "./board_view.js";
 import "./hooks/hooks.css";
 import { createElement, showError } from "./dom_helpers.js";
 import { createTaskPane, type TaskPane } from "./task_pane.js";
+import { isControlKeyTypedInTerminal } from "./terminal_chords.js";
 import { createTerminalTab, type TerminalTab } from "./terminal_tab.js";
 import { installCommandPalette } from "./command_palette.js";
 import { FramesLayout, type Id } from "./frames/frames_layout.js";
@@ -44,6 +45,7 @@ const actions: BoardActions = {
   openTaskPane: (taskId) => openTaskTab(taskId),
   openRunTerminal: (task, run) => openRunTerminalTab(task, run),
   startRunOnTask: (task, agent) => startRunInTab(task, agent),
+  openShellInTaskFolder: (task) => openStartedRunInTab(task, "shell", api.startShellInTaskFolder(task.id)),
   startRunOnBoardTask: (agent) => startRunInTab({ id: "board-task", title: "board" }, agent),
   refreshBoard: () => void refreshBoard(),
   repaintMarks: () => {
@@ -297,7 +299,11 @@ document.addEventListener(OPEN_BUILD_TERMINAL_EVENT, (event) => {
 });
 
 function startRunInTab(task: TaskRef, agent: StartableAgent): void {
-  api.startRun(task.id, agent).then(async ({ runId, terminalId }) => {
+  openStartedRunInTab(task, agent, api.startRun(task.id, agent));
+}
+
+function openStartedRunInTab(task: TaskRef, agent: StartableAgent, started: Promise<StartedRun>): void {
+  started.then(async ({ runId, terminalId }) => {
     await refreshBoard();
     const runs = task.id === board?.boardTask?.id ? board.boardTask.runs : board?.tasks.find((candidate) => candidate.id === task.id)?.runs;
     const run = runs?.find((candidate) => candidate.id === runId);
@@ -381,7 +387,7 @@ filterInput.addEventListener("input", () => {
 window.addEventListener("keydown", (event) => {
   const newShellChord = event.code === "KeyT" && !event.shiftKey &&
     ((event.altKey && !event.metaKey && !event.ctrlKey) || ((event.metaKey || event.ctrlKey) && !event.altKey));
-  if (!newShellChord) return;
+  if (!newShellChord || isControlKeyTypedInTerminal(event)) return;
   event.preventDefault();
   event.stopPropagation();
   openRepoShellTab(layout.activeFrame);
@@ -389,7 +395,7 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("keydown", (event) => {
   const closeChord = event.code === "KeyW" && !event.shiftKey &&
     ((event.altKey && !event.metaKey && !event.ctrlKey) || ((event.metaKey || event.ctrlKey) && !event.altKey));
-  if (!closeChord) return;
+  if (!closeChord || isControlKeyTypedInTerminal(event)) return;
   event.preventDefault();
   event.stopPropagation();
   frames.closeActiveFrameTab();

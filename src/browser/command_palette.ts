@@ -35,6 +35,7 @@ import { completeTypedLine, isTypedPath, mergeFoundPaths, type FoundPath } from 
 import { renderHistoryBox } from "./palette_history_box.js";
 import { buildShellSection, readShellLine, ShellOutputBox } from "./palette_shell.js";
 import { refreshKnownSubmodules } from "./review_pane.js";
+import { isControlKeyTypedInTerminal } from "./terminal_chords.js";
 
 export type { PaletteContext } from "./palette_rows.js";
 
@@ -117,7 +118,7 @@ export function installCommandPalette(context: PaletteContext): void {
         return;
       }
       const modifier = isMac ? event.metaKey : event.ctrlKey;
-      if (!modifier || event.altKey) return;
+      if (!modifier || event.altKey || isControlKeyTypedInTerminal(event)) return;
       const key = event.key.toLowerCase();
       // ⌘K and ⌘⇧P open the commands, ⌘P the file finder.
       if (event.shiftKey ? key !== "p" : key !== "k" && key !== "p") return;

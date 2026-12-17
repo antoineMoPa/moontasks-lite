@@ -10,6 +10,7 @@
 import { createElement, showError } from "./dom_helpers.js";
 import type { FramesLayout, Id } from "./frames/frames_layout.js";
 import type { FramePane, FramesView } from "./frames/frames_view.js";
+import { createReplacingTabOpener } from "./frames/replacing_tab.js";
 import { OPEN_FILE_EVENT, openFileForEditing, type OpenFileRequest } from "./files/file_opening.js";
 import "./web_pane.css";
 
@@ -34,7 +35,7 @@ export interface WebPanesHost {
   openSidePane(payload: FramePane): Id;
 }
 
-/** Open a page in a web pane at the right, or bring its tab forward if it is already open. */
+/** Open a page in the web tab, in place of the page it shows; the first opens at the right. */
 export function openWebPane(url: string, title: string): void {
   dispatchWebPageRequest({ url, title });
 }
@@ -117,27 +118,14 @@ function isOwnOrigin(text: string): boolean {
   }
 }
 
-interface WebTab {
-  url: string;
-  paneId: Id;
-}
-
 export function installWebPanes(host: WebPanesHost): void {
-  const tabs: WebTab[] = [];
-
-  const openWebPaneTab = ({ url, title, repoPath }: OpenWebPageRequest) => {
-    const open = tabs.find((tab) => tab.url === url);
-    if (open && host.layout.panes.has(open.paneId)) return host.frames.focusFramePane(open.paneId);
-    const tab: WebTab = { url, paneId: 0 };
-    tab.paneId = host.openSidePane({
-      title: `Web - ${title}`,
-      hover: url,
-      element: createWebPaneElement(url, repoPath),
-      closable: true,
-      onPaneClosed: () => tabs.splice(tabs.indexOf(tab), 1),
-    });
-    tabs.push(tab);
-  };
+  const openWebTab = createReplacingTabOpener(host);
+  const openWebPaneTab = ({ url, title, repoPath }: OpenWebPageRequest) => openWebTab(url, () => ({
+    title: `Web - ${title}`,
+    hover: url,
+    element: createWebPaneElement(url, repoPath),
+    closable: true,
+  }));
 
   document.addEventListener(OPEN_WEB_PAGE_EVENT, (event) => openWebPaneTab((event as CustomEvent<OpenWebPageRequest>).detail));
   // A repo .html asked for from the tree or the palette is a page to see: it goes to a web pane

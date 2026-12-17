@@ -126,7 +126,10 @@ function routeTaskRequest(method: string, taskId: string, rest: string, body: Re
     case "PUT /notes":
       task.notes = String(body.notes ?? "");
       return ok();
-    case "POST /runs": return ok(startRunOnDecoyTask(taskId, body.agent as StartableAgent, typeof body.prompt === "string" ? body.prompt : undefined));
+    case "POST /runs":
+      // The decoy repo has no .moontasks folder to stand in.
+      if (body.opensIn === "task_folder") return { status: 501, body: { error: `a shell in the task folder: ${NOT_IN_DEMO}` } };
+      return ok(startRunOnDecoyTask(taskId, body.agent as StartableAgent, typeof body.prompt === "string" ? body.prompt : undefined));
     case "POST /files": return ok(linkDecoyFile(taskId, String(body.path)));
     case "DELETE /files": return ok(unlinkDecoyFile(taskId, query.get("key") ?? ""));
     default: return { status: 501, body: { error: `this: ${NOT_IN_DEMO}` } };

@@ -381,6 +381,19 @@ test("a card's agent gets the card's brief, the board's own task gets moon's boa
   assert.ok(existsSync(join(repo, ".moontasks", "llms", "coordination.md")));
 });
 
+test("a task's shell comes up in the repo, or in the task's folder when asked; an agent only in the repo", () => {
+  const repo = createEmptyRepo();
+  const { ptys, launches } = createRecordingPtys();
+  const runs = new AgentRuns(repo, ptys);
+  const taskId = createTaskFolder(repo, "Fix the races", "todo", "top");
+  runs.startRunOnTask(taskId, "shell");
+  runs.startRunOnTask(taskId, "shell", undefined, "task_folder");
+  assert.deepEqual(launches.map((launch) => launch.cwd), [repo, findTaskDir(repo, taskId)]);
+  assert.deepEqual(readTaskMetadata(repo, taskId)!.resources!.map((run) => run.name), ["shell - 1", "shell - 2"]);
+  assert.throws(() => runs.startRunOnTask(taskId, "claude", undefined, "task_folder"), /only a shell/);
+  assert.equal(launches.length, 2);
+});
+
 test("handles of folders with no uuid are their whole name", async () => {
   const repo = createEmptyRepo();
   mkdirSync(join(repo, ".moontasks", `bing-bong-${UUID}`), { recursive: true });

@@ -203,6 +203,9 @@ export interface HookRunStarted {
 
 export type StartableAgent = "claude" | "codex" | "shell";
 
+/** Which folder a task's shell comes up in (moon's StartFolder). An agent always starts in the repo. */
+export type StartFolder = "repo" | "task_folder";
+
 export interface StartedRun {
   runId: string;
   terminalId: string;

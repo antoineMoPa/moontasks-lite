@@ -9,6 +9,7 @@ import { api, describeRepoReviewUrl, requestShellAtRepo } from "./api_client.js"
 import { createElement, showError } from "./dom_helpers.js";
 import type { FramesLayout, Id } from "./frames/frames_layout.js";
 import type { FramePane, FramesView } from "./frames/frames_view.js";
+import { createReplacingTabOpener } from "./frames/replacing_tab.js";
 import "./review_pane.css";
 
 const OPEN_REVIEW_EVENT = "moontasks:open-review";
@@ -25,7 +26,7 @@ export interface ReviewPanesHost {
   openSidePane(payload: FramePane): Id;
 }
 
-/** Open a review page in a frame tab at the right, or bring its tab forward. */
+/** Open a review page in the review tab, in place of the review it shows; the first opens at the right. */
 export function openReviewPane(url: string, title: string): void {
   document.dispatchEvent(new CustomEvent<OpenReviewRequest>(OPEN_REVIEW_EVENT, { detail: { url, title } }));
 }
@@ -40,23 +41,14 @@ export function openSubmodulesPane(): void {
 }
 
 export function installReviewPanes(host: ReviewPanesHost): void {
-  const open = new Map<string, Id>();
-  const bringOrOpenPane = (key: string, makePane: () => FramePane) => {
-    const paneId = open.get(key);
-    if (paneId !== undefined && host.layout.panes.has(paneId)) return host.frames.focusFramePane(paneId);
-    const pane = makePane();
-    const onPaneClosed = pane.onPaneClosed;
-    open.set(key, host.openSidePane({ ...pane, onPaneClosed: () => {
-      open.delete(key);
-      onPaneClosed?.();
-    } }));
-  };
+  const openReviewTab = createReplacingTabOpener(host);
+  const openSubmodulesTab = createReplacingTabOpener(host);
   document.addEventListener(OPEN_REVIEW_EVENT, (event) => {
     const { url, title } = (event as CustomEvent<OpenReviewRequest>).detail;
-    bringOrOpenPane(url, () => ({ title, hover: url, element: createReviewFrameElement(url), closable: true }));
+    openReviewTab(url, () => ({ title, hover: url, element: createReviewFrameElement(url), closable: true }));
   });
   document.addEventListener(OPEN_SUBMODULES_EVENT, () => {
-    bringOrOpenPane("submodules", () => {
+    openSubmodulesTab("submodules", () => {
       const hub = createSubmodulesHub();
       return { title: "submodules", element: hub.element, closable: true, setPaneVisible: (visible) => visible && hub.refresh() };
     });

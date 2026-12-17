@@ -23,6 +23,7 @@ export interface BoardActions {
   openTaskPane(taskId: string): void;
   openRunTerminal(task: TaskRef, run: RunView): void;
   startRunOnTask(task: TaskCardView, agent: StartableAgent): void;
+  openShellInTaskFolder(task: TaskCardView): void;
   /** moon's board task `[start]`: a run that belongs to no card. */
   startRunOnBoardTask(agent: StartableAgent): void;
   refreshBoard(): void;

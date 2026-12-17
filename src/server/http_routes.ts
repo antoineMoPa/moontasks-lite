@@ -10,7 +10,7 @@ import { buildWireRoutes } from "../wire/wire_routes.js";
 import { openWorkLog } from "../store/work_log.js";
 import type { HookRunner } from "../hooks/hook_runner.js";
 import { buildHookRoutes } from "../hooks/hook_routes.js";
-import type { ColumnEnd, StartableAgent } from "../board_types.js";
+import type { ColumnEnd, StartableAgent, StartFolder } from "../board_types.js";
 import {
   addColumnToBoard,
   removeColumnFromBoard,
@@ -197,7 +197,8 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }: HttpContext
     ["GET", /^\/api\/tasks\/([^/]+)\/notes$/, ([id]) => ({ notes: readTaskNotes(repoPath, id!) })],
     ["PUT", /^\/api\/tasks\/([^/]+)\/notes$/, ([id], body) => writeTaskNotes(repoPath, id!, readString(body, "notes", true))],
     ["POST", /^\/api\/shells$/, (_params, body) => runs.startRepoShell(typeof body.repo === "string" ? body.repo : ".")],
-    ["POST", /^\/api\/tasks\/([^/]+)\/runs$/, ([id], body) => runs.startRunOnTask(id!, readAgent(body), typeof body.prompt === "string" && body.prompt.trim() ? body.prompt : undefined)],
+    ["POST", /^\/api\/tasks\/([^/]+)\/runs$/, ([id], body) =>
+      runs.startRunOnTask(id!, readAgent(body), typeof body.prompt === "string" && body.prompt.trim() ? body.prompt : undefined, readStartFolder(body))],
     ["DELETE", /^\/api\/tasks\/([^/]+)\/runs\/([^/]+)$/, ([id, runId]) => runs.removeRunOfTask(id!, runId!)],
     ["POST", /^\/api\/tasks\/([^/]+)\/runs\/([^/]+)\/resume$/, ([id, runId]) => runs.resumeRunOfTask(id!, runId!)],
     ["PATCH", /^\/api\/tasks\/([^/]+)\/runs\/([^/]+)$/, ([id, runId], body) => runs.renameRunOfTask(id!, runId!, readString(body, "name"))],
@@ -320,6 +321,13 @@ function readAgent(body: JsonBody): StartableAgent {
   const agent = body.agent;
   if (agent === "claude" || agent === "codex" || agent === "shell") return agent;
   throw new UserError("agent must be claude, codex or shell");
+}
+
+/** The repo when a request names no folder, as older pages send none. */
+function readStartFolder(body: JsonBody): StartFolder {
+  const opensIn = body.opensIn ?? "repo";
+  if (opensIn === "repo" || opensIn === "task_folder") return opensIn;
+  throw new UserError("opensIn must be repo or task_folder");
 }
 
 function sendJson(response: ServerResponse, status: number, value: unknown): void {

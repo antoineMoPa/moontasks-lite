@@ -5,6 +5,7 @@
 import { PROJECT_COMMANDS, type BuildTarget, type ProjectCommand, type ProjectSettingsView, type WorkspaceColor } from "../../board_types.js";
 import { api } from "../api_client.js";
 import { showError } from "../dom_helpers.js";
+import { isControlKeyTypedInTerminal } from "../terminal_chords.js";
 import { paintWorkspaceColor } from "./workspace_paint.js";
 
 /** main.ts opens or focuses the Build terminal's tab on this event, `detail.terminalId`. */
@@ -93,7 +94,7 @@ export function installProjectState(): void {
   window.addEventListener("focus", () => void refreshProject());
   window.addEventListener("keydown", (event) => {
     const which = readProjectChord(event);
-    if (!which) return;
+    if (!which || isControlKeyTypedInTerminal(event)) return;
     const target = findTargetToRepeat();
     // With nothing to run, ⌘R stays the browser's reload.
     if (!target || !canTargetRunCommand(target, which)) return;

@@ -9,7 +9,7 @@ import type { BoardActions, BoardViewState } from "./board_view.js";
 import { openTaskFileFromClick } from "./files/file_opening.js";
 import { openTaskHtmlFromClick } from "./web_pane.js";
 import { renderTaskRunRow } from "./run_rows.js";
-import { createElement, describeTrackerId, editTextInPlace, showError, showMenu } from "./dom_helpers.js";
+import { createElement, describeTrackerId, editTextInPlace, showError, showMenu, type MenuItem } from "./dom_helpers.js";
 import { renderHooksStoppedNote } from "./hooks/hook_pills.js";
 import { renderCloseMark, renderConfirmingCloseMark } from "./card_close_marks.js";
 import { listWindowTaskIds } from "./card_window.js";
@@ -126,15 +126,16 @@ function attachCardDrag(board: BoardView, card: HTMLElement, task: TaskCardView,
   });
 }
 
-/** moon's card menu: the folder's path, a move to DONE, and delete (into `.moontasks/.deleted`). */
+/** moon's card menu: the folder's path, a shell standing in it, a move to DONE, and delete (into `.moontasks/.deleted`). */
 function showCardMenu(board: BoardView, task: TaskCardView, event: MouseEvent, actions: BoardActions): void {
   const folder = `${board.repoPath}/.moontasks/${task.id}`;
   const finished = board.columns.find((column) => column.id === FINISHED_COLUMN_ID && column.id !== task.column);
-  const items: Array<[string, () => void]> = [
-    ["copy task path", () => void navigator.clipboard.writeText(folder).catch(showError)],
+  const items: MenuItem[] = [
+    ["copy task path", () => void navigator.clipboard.writeText(folder).catch(showError), `Copy ${folder} to the clipboard`],
+    ["open shell in the task folder", () => actions.openShellInTaskFolder(task), "Open a shell in the task's own folder, where its notes and brief are"],
   ];
   if (finished) {
-    items.push([`move to ${finished.label}`, () => api.moveTask(task.id, finished.id, 0).then(actions.refreshBoard, showError)]);
+    items.push([`move to ${finished.label}`, () => api.moveTask(task.id, finished.id, 0).then(actions.refreshBoard, showError), "Send the card to the column finished tasks go to"]);
   }
   items.push(["delete", () => {
     if (!confirm(`Delete "${task.title}"?\n\nThis stops the task's shells and agents, and moves its folder to .moontasks/.deleted`)) return;
@@ -143,7 +144,7 @@ function showCardMenu(board: BoardView, task: TaskCardView, event: MouseEvent, a
   showMenuAtPointer(event, items);
 }
 
-export function showMenuAtPointer(event: MouseEvent, items: Array<[string, () => void]>): void {
+export function showMenuAtPointer(event: MouseEvent, items: MenuItem[]): void {
   showMenu(event.currentTarget as HTMLElement, items);
   const menu = document.querySelector<HTMLElement>(".menu");
   if (!menu) return;

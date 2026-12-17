@@ -29,6 +29,8 @@ export const api = {
   writeNotes: (taskId: string, notes: string) => requestJson("PUT", `${taskPath(taskId)}/notes`, { notes }),
   startRun: (taskId: string, agent: StartableAgent, prompt?: string) =>
     requestJson<StartedRun>("POST", `${taskPath(taskId)}/runs`, { agent, prompt }),
+  startShellInTaskFolder: (taskId: string) =>
+    requestJson<StartedRun>("POST", `${taskPath(taskId)}/runs`, { agent: "shell", opensIn: "task_folder" }),
   openWorkLog: () => requestJson<{ path: string; stamp: string }>("POST", "/api/work-log"),
   fetchProject: () => requestJson<ProjectSettingsView>("GET", "/api/project"),
   saveProjectTargets: (targets: BuildTarget[]) => requestJson<ProjectSettingsView>("PUT", "/api/project/targets", { targets }),

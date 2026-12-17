@@ -8,6 +8,7 @@ import { api, type ReviewRef, requestShellAtRepo } from "../api_client.js";
 import { OPEN_FILE_EVENT, type OpenFileRequest } from "../files/file_opening.js";
 import { createElement, showError, showNote as showNotice } from "../dom_helpers.js";
 import { drawReviewMinimap } from "./review_minimap.js";
+import { readCommentDraft, saveCommentDraft } from "./comment_draft.js";
 import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
 import { paintReviewWorkspaceColor } from "../project/workspace_paint.js";
@@ -39,10 +40,13 @@ const actions: DiffViewActions = {
     if (!sameLines) state.composerText = "";
     state.selection = selection;
     state.composerOpen = openComposer || (sameLines && state.composerOpen);
+    saveCommentDraft(state);
     renderReviewPage();
   },
   setComposerText(text) {
-    if (state) state.composerText = text;
+    if (!state) return;
+    state.composerText = text;
+    saveCommentDraft(state);
   },
   chooseTarget(target) {
     if (!state) return;
@@ -58,6 +62,7 @@ const actions: DiffViewActions = {
           state.selection = null;
           state.composerOpen = false;
           state.composerText = "";
+          saveCommentDraft(state);
         }
         if (send) await api.sendComments(reviewRef, [comment.id], target);
         await reloadReview();
@@ -71,6 +76,7 @@ const actions: DiffViewActions = {
     if (!state) return;
     state.composerOpen = false;
     state.composerText = "";
+    saveCommentDraft(state);
     renderReviewPage();
   },
   resolveComment(comment: ReviewComment) {
@@ -119,7 +125,7 @@ async function reloadReview(): Promise<void> {
     const data = await api.readReview(reviewRef);
     state = state
       ? { ...state, data, target: keepTargetIfRunning(state.target, data) }
-      : { data, selection: null, composerOpen: false, composerText: "", target: chooseDefaultTarget(data), collapsedFiles: new Set() };
+      : { data, ...readCommentDraft(data), target: chooseDefaultTarget(data), collapsedFiles: new Set() };
     // The press that focused the window may still be held: rebuilding its button now would eat the click.
     runWhenPointerIsUp(renderReviewPage);
   } catch (error) {

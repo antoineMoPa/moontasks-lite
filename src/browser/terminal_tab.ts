@@ -7,6 +7,7 @@ import type { TerminalClientMessage, TerminalServerMessage } from "../board_type
 import { openSocket } from "./api_client.js";
 import { createElement } from "./dom_helpers.js";
 import { installShellEditingChords } from "./terminal_chords.js";
+import { silenceCopyKeyWithoutSelection } from "./terminal_copy_key.js";
 import { installTerminalLinks } from "./terminal_links.js";
 import { installMiddleClickPaste } from "./terminal_primary_paste.js";
 import { installWheelPace } from "./terminal_wheel_pace.js";
@@ -86,12 +87,14 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
     });
     const stopMiddleClickPaste = installMiddleClickPaste(created);
     const stopWheelPace = installWheelPace(created);
+    const stopSilencingCopyKey = silenceCopyKeyWithoutSelection(created);
     stopClearingSelection = () => {
       stopSelectionClearing();
       stopLinks();
       stopChords();
       stopMiddleClickPaste();
       stopWheelPace();
+      stopSilencingCopyKey();
     };
     for (const chunk of pendingOutput.splice(0)) created.write(chunk);
     sendTerminalSize(created.cols, created.rows);

@@ -7,17 +7,17 @@ import type { BoardActions, TaskRef } from "./board_view.js";
 import { renderCloseMark, renderConfirmingCloseMark } from "./card_close_marks.js";
 import { createElement, showError } from "./dom_helpers.js";
 import { renderHookMark } from "./hooks/hook_pills.js";
-import { describeRunHover, renderRunDot } from "./run_activity.js";
+import { describeRunHover, readRunTabPlace, renderRunDot, type RunTabPlace } from "./run_activity.js";
 
 /**
  * One run as moon lists it on a card or the board strip: dot, name, hook mark. A going run opens its terminal; an
  * ended agent run is muted, with a hollow dot, and a click on it - or on its [resume] - starts
- * it again where it left off.
+ * it again where it left off. ⌘/Ctrl+click does the same in a tab of its own.
  */
 export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActions): HTMLElement {
-  const resume = () => api.resumeRun(task.id, run.id).then(({ terminalId }) => {
+  const resume = (place: RunTabPlace) => api.resumeRun(task.id, run.id).then(({ terminalId }) => {
     actions.refreshBoard();
-    actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
+    actions.openRunTerminal(task, { ...run, state: "running_here", terminalId }, place);
   }, showError);
   const hover = describeRunRowHover(run);
   const row = createElement(
@@ -30,15 +30,15 @@ export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActi
   );
   row.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (run.state === "running_here") actions.openRunTerminal(task, run);
-    else if (run.canResume) void resume();
+    if (run.state === "running_here") actions.openRunTerminal(task, run, readRunTabPlace(event));
+    else if (run.canResume) void resume(readRunTabPlace(event));
   });
   let resumeButton: HTMLElement | null = null;
   if (run.canResume) {
     resumeButton = createElement("button", { class: "card-run-resume", title: hover }, "[resume]");
     resumeButton.addEventListener("click", (event) => {
       event.stopPropagation();
-      void resume();
+      void resume(readRunTabPlace(event));
     });
   }
   return createElement("div", { class: "card-row" }, row, resumeButton, renderRunCloseMark(task, run, actions));

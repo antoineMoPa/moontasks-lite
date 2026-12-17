@@ -8,7 +8,7 @@ import { openSwitchProjectScreen } from "./project/project_switch.js";
 import { restartBoardServer } from "./server_restart.js";
 import { canTargetRunCommand, describeProjectCommand, readProject, runProjectCommand } from "./project/project_state.js";
 import type { BoardView, HistoryThing, RunView, StartableAgent, TaskCardView } from "../board_types.js";
-import { api, describeReviewUrl } from "./api_client.js";
+import { api, describeReviewUrl, requestShellAtRepo } from "./api_client.js";
 import { openRepoReviewPane, openReviewPane, openSubmoduleReview, openSubmodulesPane, readKnownSubmodules } from "./review_pane.js";
 import { openFileInTab, openPickedFileInTab } from "./files/file_opening.js";
 import { showError } from "./dom_helpers.js";
@@ -124,6 +124,8 @@ export function buildCommandRows(context: PaletteContext, closePalette: ClosePal
   // submodule reviews further down are named after theirs.
   const repoName = board?.repoPath.split("/").filter(Boolean).pop() ?? "repo";
   rows.push(command("OpenPane(Review)", "review", `Open the ${repoName} review`, () => openRepoReviewPane(".", "review")));
+  // classic moon titles it "terminal": that word stays in the description, so both find it.
+  rows.push(command("NewShellTab", "shell", "Open a new terminal at the repo root", () => requestShellAtRepo(".")));
   rows.push(command("FocusFilter", "filter", "Filter the board's cards", context.focusFilter));
   rows.push(command("AddColumn", "add column", "Add a column at the right end of the board", context.showNewColumnInput));
   for (const target of readProject().targets) {

@@ -4,6 +4,9 @@
 import { AGENT_QUIET_SECS, type RunView } from "../board_types.js";
 import { createElement } from "./dom_helpers.js";
 
+/** The tab a run opens in: the one all tasks' agents (or shells) take turns in, or one that stays its own. */
+export type RunTabPlace = "shared" | "own";
+
 export function isRunQuiet(run: RunView): boolean {
   return run.state === "running_here" && (run.quietForSecs ?? 0) >= AGENT_QUIET_SECS;
 }
@@ -21,6 +24,11 @@ export function describeElapsedSeconds(secs: number): string {
 export function renderRunDot(run: RunView): HTMLElement {
   const quiet = isRunQuiet(run);
   return createElement("span", { class: `run-dot${quiet ? " quiet" : ""}` }, run.state === "ended" ? "○" : "●");
+}
+
+/** ⌘/Ctrl+click on a run opens it in a tab of its own, as a browser does with a link. */
+export function readRunTabPlace(event: MouseEvent): RunTabPlace {
+  return event.metaKey || event.ctrlKey ? "own" : "shared";
 }
 
 /** The hover of a run's row: what a click does, and how long a quiet agent has been quiet. */

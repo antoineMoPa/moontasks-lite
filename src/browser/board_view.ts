@@ -8,6 +8,8 @@ import { attachCardListWindow, updateAllCardListWindows, type CardWindowItem } f
 import { attachColumnDrag } from "./column_drag.js";
 import { createElement, describeTrackerId, showError } from "./dom_helpers.js";
 import { clearBoardMarks, describeWorkOnMarked, dropMarksOfGoneTasks, listMarkedTasksInBoardOrder, type BoardMarks } from "./board_marks.js";
+import { runWhenPointerIsUp } from "./pointer_hold.js";
+import type { RunTabPlace } from "./run_activity.js";
 import { renderBoardStrip } from "./hooks/hook_pills.js";
 import { updateHookEditor } from "./hooks/hook_editor.js";
 
@@ -21,7 +23,7 @@ export interface TaskRef {
 
 export interface BoardActions {
   openTaskPane(taskId: string): void;
-  openRunTerminal(task: TaskRef, run: RunView): void;
+  openRunTerminal(task: TaskRef, run: RunView, place?: RunTabPlace): void;
   startRunOnTask(task: TaskCardView, agent: StartableAgent): void;
   openShellInTaskFolder(task: TaskCardView): void;
   /** moon's board task `[start]`: a run that belongs to no card. */
@@ -232,24 +234,51 @@ function attachCardDropTarget(
   });
 }
 
+/** Enter creates the task and opens it, a lasting blur creates it where it stands, Escape drops it. */
 function showNewCardInput(list: HTMLElement, columnId: string, end: ColumnEnd, actions: BoardActions): void {
   list.querySelector(".new-card")?.remove();
   const input = createElement("input", { class: "new-card", placeholder: "new task title, Enter to create" });
   if (end === "top") list.prepend(input);
   else list.insertBefore(input, list.querySelector(".add-card"));
   input.focus();
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") input.remove();
-    if (event.key !== "Enter" || !input.value.trim()) return;
+  // Set once the title is on its way or dropped: Enter, then the blur of the input's removal, makes one task.
+  let settled = false;
+  const createTypedTask = (onCreated: (taskId: string) => void) => {
+    settled = true;
     api.createTask(input.value, columnId, end).then(({ id }) => {
       input.remove();
+      onCreated(id);
+      actions.refreshBoard();
+    }, (error: unknown) => {
+      // The title stays in the input, to try again.
+      settled = false;
+      showError(error);
+    });
+  };
+  input.addEventListener("keydown", (event) => {
+    if (settled) return;
+    if (event.key === "Escape") {
+      settled = true;
+      input.remove();
+    }
+    if (event.key !== "Enter" || !input.value.trim()) return;
+    createTypedTask((id) => {
       // The new card belongs on the board, not behind a filter typed before it existed.
       clearBoardFilter();
-      actions.refreshBoard();
       actions.openTaskPane(id);
-    }, showError);
+    });
   });
-  input.addEventListener("blur", () => setTimeout(() => input.remove(), 150));
+  // Switching to another window blurs the input but leaves it the active element: the title is still being typed.
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (settled || document.activeElement === input) return;
+    if (!input.value.trim()) return input.remove();
+    settled = true;
+    // The click that left the input lands before the new card redraws the board under it. It went
+    // elsewhere on purpose, so the new task's pane does not open over it.
+    runWhenPointerIsUp(() => createTypedTask(() => {
+      if (document.activeElement !== findFilterInput()) clearBoardFilter();
+    }));
+  }));
 }
 
 function renderAddColumnButton(actions: BoardActions): HTMLElement {

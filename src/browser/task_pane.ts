@@ -4,7 +4,7 @@ import type { BoardView, RunView, StartableAgent, TaskCardView } from "../board_
 import { api } from "./api_client.js";
 import { describeTagStyle } from "./board_view.js";
 import { createElement, describeTrackerId, editTextInPlace, showError } from "./dom_helpers.js";
-import { describeRunHover, renderRunDot } from "./run_activity.js";
+import { describeRunHover, readRunTabPlace, renderRunDot, type RunTabPlace } from "./run_activity.js";
 import { renderHookMark } from "./hooks/hook_pills.js";
 import { attachNotesFind } from "./notes_find.js";
 import { renderFileLinker, renderFileRows, renderReviewRows } from "./task_pane_rows.js";
@@ -12,7 +12,7 @@ import { renderFileLinker, renderFileRows, renderReviewRows } from "./task_pane_
 const NOTES_SAVE_DELAY_MS = 500;
 
 export interface TaskPaneActions {
-  openRunTerminal(task: TaskCardView, run: RunView): void;
+  openRunTerminal(task: TaskCardView, run: RunView, place?: RunTabPlace): void;
   startRunOnTask(task: TaskCardView, agent: StartableAgent): void;
   refreshBoard(): void;
 }
@@ -125,7 +125,7 @@ function renderRunList(task: TaskCardView, actions: TaskPaneActions): HTMLElemen
   const rows = runs.map((run) => {
     const name = createElement("button", { class: `run-name ${run.state}`, title: describeRunHover(run, "open its terminal") }, renderRunDot(run), ` ${run.name}`);
     name.disabled = run.state !== "running_here";
-    name.addEventListener("click", () => actions.openRunTerminal(task, run));
+    name.addEventListener("click", (event) => actions.openRunTerminal(task, run, readRunTabPlace(event)));
     const when = createElement("span", { class: "subtle" }, new Date(run.startedAtUnix * 1000).toLocaleString());
     const hookMark = renderHookMark(run, null);
     const buttons: HTMLElement[] = [];
@@ -138,12 +138,13 @@ function renderRunList(task: TaskCardView, actions: TaskPaneActions): HTMLElemen
     if (run.canResume) {
       const resume = createElement("button", { class: "link-button" }, run.state === "running_elsewhere" ? "resume here" : "resume");
       if (run.state === "running_elsewhere") resume.title = "End it in the other moon and resume it here";
-      resume.addEventListener("click", () =>
+      resume.addEventListener("click", (event) => {
+        const place = readRunTabPlace(event);
         api.resumeRun(task.id, run.id).then(({ terminalId }) => {
           actions.refreshBoard();
-          actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
-        }, showError),
-      );
+          actions.openRunTerminal(task, { ...run, state: "running_here", terminalId }, place);
+        }, showError);
+      });
       buttons.push(resume);
     }
     return createElement("div", { class: "pane-row" }, name, hookMark, createElement("span", { class: "spacer" }), when, ...buttons);

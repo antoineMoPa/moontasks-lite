@@ -35,6 +35,7 @@ Both reload when you save a file. `npm test` runs the tests.
 - The board only listens on your machine (127.0.0.1). Open it with the link it prints.
 - Closing the window or tab leaves your agents running. Open the board again to get back to them.
 - In a browser, `Alt+W` closes a tab and `Alt+T` opens a shell. In the window, `⌘W` and `⌘T` do.
+- Agents take turns in one tab. `⌘`+click (`Ctrl`+click on Linux) an agent on the board or a card to give it its own tab.
 - In a terminal, `Ctrl` + a letter goes to the shell. On Linux, `Ctrl+Shift+P` or `Alt+X` opens the palette from there.
 - `npx moontasks-lite --help` lists the options.
 

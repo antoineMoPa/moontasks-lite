@@ -7,7 +7,7 @@ import { api } from "../api_client.js";
 import type { BoardActions } from "../board_view.js";
 import { createElement } from "../dom_helpers.js";
 import { openFileInTab } from "../files/file_opening.js";
-import { describeRunHover, renderRunDot } from "../run_activity.js";
+import { describeRunHover, readRunTabPlace, renderRunDot } from "../run_activity.js";
 import { renderHookMark } from "./hook_pills.js";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -70,7 +70,7 @@ function renderPastSessionRow(past: PastHookRun, actions: BoardActions, onError:
   const task = { id: past.taskId, title: past.taskTitle };
   const running = run.state === "running_here";
   const name = createElement("button", { class: `hook-past-name${running ? "" : " ended"}`, title: running ? describeRunHover(run, "Open this shell in a tab") : past.taskTitle }, run.name);
-  if (running) name.addEventListener("click", () => actions.openRunTerminal(task, run));
+  if (running) name.addEventListener("click", (event) => actions.openRunTerminal(task, run, readRunTabPlace(event)));
   const view = createElement("button", { class: "hook-button accent-2", title: "Read what this run did, without starting it again" }, "view");
   view.addEventListener("click", () => {
     api.readHookRunTrace(past.taskId, run.id).then(({ filePath }) => {
@@ -84,10 +84,13 @@ function renderPastSessionRow(past: PastHookRun, actions: BoardActions, onError:
     keep.addEventListener("click", () => api.stopTerminal(run.terminalId!).then(actions.refreshBoard, onError));
   } else if (run.canResume) {
     keep = createElement("button", { class: "hook-button accent", title: "Start this agent again where it left off" }, "resume");
-    keep.addEventListener("click", () => api.resumeRun(past.taskId, run.id).then(({ terminalId }) => {
-      actions.openRunTerminal(task, { ...run, state: "running_here", terminalId });
-      actions.refreshBoard();
-    }, onError));
+    keep.addEventListener("click", (event) => {
+      const place = readRunTabPlace(event);
+      api.resumeRun(past.taskId, run.id).then(({ terminalId }) => {
+        actions.openRunTerminal(task, { ...run, state: "running_here", terminalId }, place);
+        actions.refreshBoard();
+      }, onError);
+    });
   }
   return createElement("div", { class: "hook-past-row" },
     renderRunDot(run), name, createElement("span", { class: "spacer" }),

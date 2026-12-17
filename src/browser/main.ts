@@ -8,6 +8,7 @@ import { createBoardMarks, markOnlyTask } from "./board_marks.js";
 import { paintBoardMarks, renderBoardView, type BoardActions, type BoardViewState, type TaskRef } from "./board_view.js";
 import "./hooks/hooks.css";
 import { createElement, showError } from "./dom_helpers.js";
+import type { RunTabPlace } from "./run_activity.js";
 import { createTaskPane, type TaskPane } from "./task_pane.js";
 import { createTaskRunHeader, type RunTabKind, type TaskRunHeader } from "./task_run_header.js";
 import { isControlKeyTypedInTerminal } from "./terminal_chords.js";
@@ -29,7 +30,7 @@ import { installProjectState, OPEN_BUILD_TERMINAL_EVENT } from "./project/projec
 
 type Tab =
   | { key: string; kind: "task"; taskId: string; pane: TaskPane; frameId: Id }
-  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; runKind: RunTabKind; header: TaskRunHeader; terminal: TerminalTab; frameId: Id; seenOnBoard?: boolean }
+  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; runKind: RunTabKind; place: RunTabPlace; header: TaskRunHeader; terminal: TerminalTab; frameId: Id; seenOnBoard?: boolean }
   | { key: string; kind: "shell"; terminalId: string; terminal: TerminalTab; frameId: Id };
 
 const boardElement = document.getElementById("board")!;
@@ -44,7 +45,7 @@ const viewState: BoardViewState = { query: "", selectedTaskId: null, marks: crea
 
 const actions: BoardActions = {
   openTaskPane: (taskId) => openTaskTab(taskId),
-  openRunTerminal: (task, run) => openRunTerminalTab(task, run),
+  openRunTerminal: (task, run, place) => openRunTerminalTab(task, run, place),
   startRunOnTask: (task, agent) => startRunInTab(task, agent),
   openShellInTaskFolder: (task) => openStartedRunInTab(task, "shell", api.startShellInTaskFolder(task.id)),
   startRunOnBoardTask: (agent) => startRunInTab({ id: "board-task", title: "board" }, agent),
@@ -178,7 +179,7 @@ function retitleTerminalTab(tab: Extract<Tab, { kind: "terminal" }>, current: Bo
   const { task, run } = findRunOfTab(tab, current) ?? {};
   const payload = layout.panes.get(tab.frameId);
   if (!task || !run || !payload) return false;
-  const title = describeRunTabTitle(run);
+  const title = describeRunTabTitle(task, run, tab.place);
   const hover = describeRunTabHover(task, run);
   if (payload.title === title && payload.hover === hover) return false;
   payload.title = title;
@@ -187,8 +188,12 @@ function retitleTerminalTab(tab: Extract<Tab, { kind: "terminal" }>, current: Bo
   return true;
 }
 
-/** moon's names for the one tab tasks' agents are shown in, and the one their shells are. */
-function describeRunTabTitle(run: RunView): string {
+/**
+ * moon's names for the one tab tasks' agents are shown in, and the one their shells are. Tabs of
+ * runs' own sit side by side, where only the task tells one `claude` from the next.
+ */
+function describeRunTabTitle(task: TaskRef, run: RunView, place: RunTabPlace): string {
+  if (place === "own") return `${run.name} - ${task.title}`;
   return `${describeRunTabKind(run) === "shell" ? "Shell" : "Agent"} - ${run.name}`;
 }
 
@@ -239,22 +244,30 @@ function replaceTabPane(paneId: Id, payload: FramePane): Id {
  * moon's AttachTerminal: tasks' agents share one Agent tab and their shells one Shell tab. The run
  * shown before keeps running, and is had back from its card. With no such tab yet, the run takes
  * the place of its task's pane; either way that pane closes, since what it offered has happened.
+ * Lite's own: a run asked for in its "own" tab (⌘+click) leaves the shared tab and the task's pane
+ * as they are, and no other run replaces it. Asked of the run in the shared tab, that tab becomes its own.
  */
-function openRunTerminalTab(task: TaskRef, run: RunView): void {
+function openRunTerminalTab(task: TaskRef, run: RunView, place: RunTabPlace = "shared"): void {
   const { terminalId } = run;
   if (!terminalId) return;
   const key = `terminal:${terminalId}`;
   const runKind = describeRunTabKind(run);
-  const taskPane = tabs.find((tab) => tab.kind === "task" && tab.taskId === task.id);
+  const taskPane = place === "own" ? undefined : tabs.find((tab) => tab.kind === "task" && tab.taskId === task.id);
   const open = tabs.find((tab) => tab.key === key);
-  if (open) frames.focusFramePane(open.frameId);
-  else {
+  if (open) {
+    const payload = layout.panes.get(open.frameId);
+    if (place === "own" && open.kind === "terminal" && payload) {
+      open.place = place;
+      payload.title = describeRunTabTitle(task, run, place);
+    }
+    frames.focusFramePane(open.frameId);
+  } else {
     const terminal = createTerminalTab(terminalId, () => void refreshBoard());
     const header = createTaskRunHeader(task.id, runKind);
     if (board) header.updateTaskRunHeader(board);
     terminal.element.prepend(header.element);
     const payload: FramePane = {
-      title: describeRunTabTitle(run),
+      title: describeRunTabTitle(task, run, place),
       renameText: run.name,
       onPaneRenamed: (name) => api.renameRun(task.id, run.id, name).then(() => refreshBoard(), showError),
       element: terminal.element,
@@ -266,9 +279,11 @@ function openRunTerminalTab(task: TaskRef, run: RunView): void {
         forgetTab(key);
       },
     };
-    const shared = tabs.find((tab) => tab.kind === "terminal" && tab.runKind === runKind) ?? taskPane;
-    const frameId = shared ? replaceTabPane(shared.frameId, payload) : openSidePane(payload);
-    const tab: Extract<Tab, { kind: "terminal" }> = { key, kind: "terminal", terminalId, taskId: task.id, runId: run.id, runKind, header, terminal, frameId };
+    const replaced = place === "own"
+      ? undefined
+      : tabs.find((tab) => tab.kind === "terminal" && tab.place === "shared" && tab.runKind === runKind) ?? taskPane;
+    const frameId = replaced ? replaceTabPane(replaced.frameId, payload) : openSidePane(payload);
+    const tab: Extract<Tab, { kind: "terminal" }> = { key, kind: "terminal", terminalId, taskId: task.id, runId: run.id, runKind, place, header, terminal, frameId };
     // A run opened from its row is on the board already: ending it before the next refresh closes the tab.
     tab.seenOnBoard = !!board && findRunOfTab(tab, board) !== null;
     tabs.push(tab);

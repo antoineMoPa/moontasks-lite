@@ -150,6 +150,11 @@ button.tag { cursor: pointer; }
 .terminal-tab { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .terminal-tab.hidden { display: flex !important; visibility: hidden; }
 .terminal-host { flex: 1; min-height: 0; }
+/* moon's header over a task's terminal (board/header.rs): the whole title, its tags, a hairline. */
+.task-run-header { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 3px 9px 2px; border-bottom: 1px solid var(--fr-border); font-size: 13px; }
+.task-run-header:empty { display: none; }
+.task-run-title { overflow-wrap: anywhere; }
+.task-run-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 /* moon: like classic moon, a cell on the default background shows the frame it sits in. */
 .terminal-host.wterm { border-radius: 0; box-shadow: none; --term-bg: var(--fr-frame-fill); --term-fg: var(--text); --term-cursor: var(--accent); --term-font-size: 12px; height: 100%; }
 .terminal-status:empty { display: none; }

@@ -31,6 +31,8 @@
   Window › Restart (and `moontasks-lite restart` / `stop`): a new server starts detached, and the
   old one quits once the new one answers `board_url`, with its windows and shells.
 - **Browser** (`src/browser/`): board, task pane and terminal tabs (`@wterm/dom` + `@wterm/ghostty`).
+  As in classic moon, tasks' agents share one `Agent - <name>` tab, their shells one `Shell - <name>`
+  tab; reviews and web pages have one tab each. `task_run_header.ts` says whose run a tab shows.
   `src/browser/messages/`: classic moon's message buffer. `showError` / `showNote` post a toast and
   log it (500 kept, in memory). The 24 px status bar reads the last message for 20 s; a click opens
   the `messages` tab (also the palette's `messages`).

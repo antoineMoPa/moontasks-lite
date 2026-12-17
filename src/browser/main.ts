@@ -9,6 +9,7 @@ import { paintBoardMarks, renderBoardView, type BoardActions, type BoardViewStat
 import "./hooks/hooks.css";
 import { createElement, showError } from "./dom_helpers.js";
 import { createTaskPane, type TaskPane } from "./task_pane.js";
+import { createTaskRunHeader, type RunTabKind, type TaskRunHeader } from "./task_run_header.js";
 import { isControlKeyTypedInTerminal } from "./terminal_chords.js";
 import { createTerminalTab, type TerminalTab } from "./terminal_tab.js";
 import { installCommandPalette } from "./command_palette.js";
@@ -28,7 +29,7 @@ import { installProjectState, OPEN_BUILD_TERMINAL_EVENT } from "./project/projec
 
 type Tab =
   | { key: string; kind: "task"; taskId: string; pane: TaskPane; frameId: Id }
-  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; label: string; terminal: TerminalTab; frameId: Id; seenOnBoard?: boolean }
+  | { key: string; kind: "terminal"; terminalId: string; taskId: string; runId: string; runKind: RunTabKind; header: TaskRunHeader; terminal: TerminalTab; frameId: Id; seenOnBoard?: boolean }
   | { key: string; kind: "shell"; terminalId: string; terminal: TerminalTab; frameId: Id };
 
 const boardElement = document.getElementById("board")!;
@@ -74,9 +75,10 @@ frames.renderWorkspace();
 let sideFrame: Id | null = null;
 
 /** Opens a pane in the side frame (the last one a pane opened in), or a new right column. */
-function openSidePane(payload: FramePane): Id {
+function openSidePane(payload: FramePane, place: "first" | "last" = "last"): Id {
+  const firstTab = place === "first" && sideFrame !== null ? layout.frames.get(sideFrame)?.panes[0] ?? null : null;
   const id = sideFrame !== null && layout.frames.has(sideFrame) && sideFrame !== layout.findPrimaryFrame()
-    ? layout.addPane(sideFrame, payload)
+    ? layout.addPane(sideFrame, payload, firstTab)
     : layout.addPaneAgainstEdge("right", 0.48, payload);
   sideFrame = layout.findFrameOfPane(id);
   frames.renderWorkspace();
@@ -134,6 +136,7 @@ async function refreshBoard(): Promise<void> {
   let retitled = false;
   for (const tab of tabs) {
     if (tab.kind === "terminal") {
+      tab.header.updateTaskRunHeader(board);
       retitled = retitleTerminalTab(tab, board) || retitled;
       continue;
     }
@@ -175,16 +178,26 @@ function retitleTerminalTab(tab: Extract<Tab, { kind: "terminal" }>, current: Bo
   const { task, run } = findRunOfTab(tab, current) ?? {};
   const payload = layout.panes.get(tab.frameId);
   if (!task || !run || !payload) return false;
-  const label = describeTerminalTabTitle(task, run);
-  if (payload.title === label) return false;
-  tab.label = payload.title = label;
+  const title = describeRunTabTitle(run);
+  const hover = describeRunTabHover(task, run);
+  if (payload.title === title && payload.hover === hover) return false;
+  payload.title = title;
   payload.renameText = run.name;
-  payload.hover = `${label} (closing the tab keeps it running)`;
+  payload.hover = hover;
   return true;
 }
 
-function describeTerminalTabTitle(task: TaskRef, run: RunView): string {
-  return `${run.name} - ${task.title}`;
+/** moon's names for the one tab tasks' agents are shown in, and the one their shells are. */
+function describeRunTabTitle(run: RunView): string {
+  return `${describeRunTabKind(run) === "shell" ? "Shell" : "Agent"} - ${run.name}`;
+}
+
+function describeRunTabKind(run: RunView): RunTabKind {
+  return run.kind === "shell" ? "shell" : "agent";
+}
+
+function describeRunTabHover(task: TaskRef, run: RunView): string {
+  return `${run.name} - ${task.title} (closing the tab keeps it running)`;
 }
 
 function describeTaskTabTitle(taskId: string): string {
@@ -199,46 +212,70 @@ function openTaskTab(taskId: string): void {
   const open = tabs.find((tab) => tab.key === key);
   if (open) frames.focusFramePane(open.frameId);
   else {
-    // One task pane at a time, as a click on a card replaces the card that was marked.
-    const previous = tabs.find((tab) => tab.kind === "task");
-    if (previous) sideFrame = layout.findFrameOfPane(previous.frameId) ?? sideFrame;
-    if (previous) frames.closeFramePane(previous.frameId);
     const pane = createTaskPane(taskId, actions);
     if (board) pane.updateTaskPane(board);
-    const tab: Tab = { key, kind: "task", taskId, pane, frameId: 0 };
-    tab.frameId = openSidePane({
+    const payload: FramePane = {
       title: describeTaskTabTitle(taskId),
       element: pane.element,
       closable: true,
       onPaneClosed: () => forgetTab(key),
-    });
-    tabs.push(tab);
+    };
+    // One task pane at a time, in the tab of the one before. The first opens ahead of the other
+    // tabs, as in moon: it is read now, and not looked for at the end of the strip.
+    const previous = tabs.find((tab) => tab.kind === "task");
+    const frameId = previous ? replaceTabPane(previous.frameId, payload) : openSidePane(payload, "first");
+    tabs.push({ key, kind: "task", taskId, pane, frameId });
   }
   if (board) renderBoardView(boardElement, board, viewState, actions);
 }
 
+function replaceTabPane(paneId: Id, payload: FramePane): Id {
+  frames.replaceFramePane(paneId, payload);
+  sideFrame = layout.findFrameOfPane(paneId);
+  return paneId;
+}
+
+/**
+ * moon's AttachTerminal: tasks' agents share one Agent tab and their shells one Shell tab. The run
+ * shown before keeps running, and is had back from its card. With no such tab yet, the run takes
+ * the place of its task's pane; either way that pane closes, since what it offered has happened.
+ */
 function openRunTerminalTab(task: TaskRef, run: RunView): void {
-  if (!run.terminalId) return;
-  const key = `terminal:${run.terminalId}`;
+  const { terminalId } = run;
+  if (!terminalId) return;
+  const key = `terminal:${terminalId}`;
+  const runKind = describeRunTabKind(run);
+  const taskPane = tabs.find((tab) => tab.kind === "task" && tab.taskId === task.id);
   const open = tabs.find((tab) => tab.key === key);
-  if (open) return frames.focusFramePane(open.frameId);
-  const terminal = createTerminalTab(run.terminalId, () => void refreshBoard());
-  const label = describeTerminalTabTitle(task, run);
-  const tab: Tab = { key, kind: "terminal", terminalId: run.terminalId, taskId: task.id, runId: run.id, label, terminal, frameId: 0 };
-  tab.frameId = openSidePane({
-    title: label,
-    renameText: run.name,
-    onPaneRenamed: (name) => api.renameRun(task.id, run.id, name).then(() => refreshBoard(), showError),
-    element: terminal.element,
-    closable: true,
-    hover: `${label} (closing the tab keeps it running)`,
-    setPaneVisible: (visible) => terminal.setTerminalVisible(visible),
-    onPaneClosed: () => {
-      terminal.disposeTerminal();
-      forgetTab(key);
-    },
-  });
-  tabs.push(tab);
+  if (open) frames.focusFramePane(open.frameId);
+  else {
+    const terminal = createTerminalTab(terminalId, () => void refreshBoard());
+    const header = createTaskRunHeader(task.id, runKind);
+    if (board) header.updateTaskRunHeader(board);
+    terminal.element.prepend(header.element);
+    const payload: FramePane = {
+      title: describeRunTabTitle(run),
+      renameText: run.name,
+      onPaneRenamed: (name) => api.renameRun(task.id, run.id, name).then(() => refreshBoard(), showError),
+      element: terminal.element,
+      closable: true,
+      hover: describeRunTabHover(task, run),
+      setPaneVisible: (visible) => terminal.setTerminalVisible(visible),
+      onPaneClosed: () => {
+        terminal.disposeTerminal();
+        forgetTab(key);
+      },
+    };
+    const shared = tabs.find((tab) => tab.kind === "terminal" && tab.runKind === runKind) ?? taskPane;
+    const frameId = shared ? replaceTabPane(shared.frameId, payload) : openSidePane(payload);
+    const tab: Extract<Tab, { kind: "terminal" }> = { key, kind: "terminal", terminalId, taskId: task.id, runId: run.id, runKind, header, terminal, frameId };
+    // A run opened from its row is on the board already: ending it before the next refresh closes the tab.
+    tab.seenOnBoard = !!board && findRunOfTab(tab, board) !== null;
+    tabs.push(tab);
+  }
+  if (taskPane && tabs.includes(taskPane)) frames.closeFramePane(taskPane.frameId);
+  // A run shown in the tab already in front, or a pane closed behind it, changes no front tab.
+  markCardOfFrontTab(layout.frames.get(layout.activeFrame)?.activePane ?? null);
 }
 
 let repoShellCount = 0;
@@ -326,6 +363,13 @@ function markCardOfFrontTab(pane: Id | null): void {
   if (viewState.marks.marked.size === 1 && viewState.marks.marked.has(tab.taskId)) return;
   markOnlyTask(viewState.marks, tab.taskId);
   if (board) renderBoardView(boardElement, board, viewState, actions);
+}
+
+/** The task whose pane is open, else the only card marked: the one whose agent is in front. */
+function findTaskInHand(): TaskCardView | null {
+  const [marked] = viewState.marks.marked.size === 1 ? viewState.marks.marked : [];
+  const taskId = viewState.selectedTaskId ?? marked;
+  return board?.tasks.find((task) => task.id === taskId) ?? null;
 }
 
 function forgetTab(key: string): void {
@@ -428,7 +472,7 @@ document.addEventListener("dragend", () => {
 
 installCommandPalette({
   readBoard: () => board,
-  readSelectedTask: () => board?.tasks.find((task) => task.id === viewState.selectedTaskId) ?? null,
+  readSelectedTask: () => findTaskInHand(),
   openTaskPane: (taskId) => openTaskTab(taskId),
   openRunTerminal: (task, run) => openRunTerminalTab(task, run),
   startRunOnTask: (task, agent) => startRunInTab(task, agent),

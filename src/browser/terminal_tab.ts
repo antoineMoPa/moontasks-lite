@@ -9,6 +9,7 @@ import { createElement } from "./dom_helpers.js";
 import { installShellEditingChords } from "./terminal_chords.js";
 import { installTerminalLinks } from "./terminal_links.js";
 import { installMiddleClickPaste } from "./terminal_primary_paste.js";
+import { installWheelPace } from "./terminal_wheel_pace.js";
 import { openTerminalLink } from "./web_pane.js";
 
 const WASM_PATH = "/ghostty-vt.wasm";
@@ -84,11 +85,13 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
       send({ type: "input", data });
     });
     const stopMiddleClickPaste = installMiddleClickPaste(created);
+    const stopWheelPace = installWheelPace(created);
     stopClearingSelection = () => {
       stopSelectionClearing();
       stopLinks();
       stopChords();
       stopMiddleClickPaste();
+      stopWheelPace();
     };
     for (const chunk of pendingOutput.splice(0)) created.write(chunk);
     sendTerminalSize(created.cols, created.rows);

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import {
   judgeFramingHeaders,
   readSignedWebPageFolder,
   resolveWebPageAsset,
+  resolveWebPageUrlPath,
   signWebPageFolder,
 } from "./web_page_routes.js";
 
@@ -74,4 +75,14 @@ test("X-Frame-Options and frame-ancestors decide whether a page frames", () => {
   assert.ok(judgeFramingHeaders(null, "frame-ancestors http://localhost:4807", 4807).framable);
   assert.ok(judgeFramingHeaders(null, "frame-ancestors *", 4807).framable);
   assert.ok(judgeFramingHeaders(null, "default-src 'self'", 4807).framable);
+});
+
+test("a signed URL path names a PDF of its folder, and nothing outside it", () => {
+  const page = createPageFolder();
+  writeFileSync(join(page, "spec v2.pdf"), "%PDF-1.4");
+  const url = describeWebPageUrl("tok", join(page, "spec v2.pdf"));
+  assert.equal(resolveWebPageUrlPath("tok", url), realpathSync(join(page, "spec v2.pdf")));
+  assert.throws(() => resolveWebPageUrlPath("other", url));
+  assert.throws(() => resolveWebPageUrlPath("tok", url.replace("spec%20v2.pdf", "escape.png")));
+  assert.throws(() => resolveWebPageUrlPath("tok", "/web-page/nothing"));
 });

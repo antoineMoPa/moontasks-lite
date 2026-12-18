@@ -12,6 +12,11 @@ test("a web pane's page goes to the system browser, signature kept", () => {
   assert.deepEqual(chooseDesktopTarget(page, 4790), { kind: "browser", url: page });
 });
 
+test("a web pane's PDF opens in the system's PDF app, by its signed path", () => {
+  const pdf = "http://127.0.0.1:4790/web-page/abc.sig/spec%20v2.PDF?x=1";
+  assert.deepEqual(chooseDesktopTarget(pdf, 4790), { kind: "document", pathname: "/web-page/abc.sig/spec%20v2.PDF" });
+});
+
 test("other sites, other local ports and mail go to the system browser", () => {
   assert.deepEqual(chooseDesktopTarget("https://example.com/a", 4790), { kind: "browser", url: "https://example.com/a" });
   assert.deepEqual(chooseDesktopTarget("http://127.0.0.1:3000/", 4790), { kind: "browser", url: "http://127.0.0.1:3000/" });

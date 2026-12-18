@@ -2,11 +2,15 @@
 // file (a task's attachment, a repo page) or a local dev server a terminal printed. The header
 // says where the page is, reloads it, and opens it in the browser, as moon's [open in browser].
 //
+// A PDF opens the same way: the browser's own viewer, in a frame with no sandbox (browsers refuse
+// a PDF in a sandboxed frame; a PDF runs no page script). Its header offers [open externally].
+//
 // The iframe is sandboxed. Our own pages (`/web-page/...`) never get allow-same-origin, so an
 // attached page cannot call the API with the person's cookie; the server also serves them with
 // a CSP sandbox. Another origin (a dev server on another port) keeps its own origin, as it
 // would in a browser tab.
 
+import { isInDesktopWindow } from "./desktop_window.js";
 import { createElement, showError } from "./dom_helpers.js";
 import type { FramesLayout, Id } from "./frames/frames_layout.js";
 import type { FramePane, FramesView } from "./frames/frames_view.js";
@@ -44,9 +48,13 @@ function dispatchWebPageRequest(request: OpenWebPageRequest): void {
   document.dispatchEvent(new CustomEvent<OpenWebPageRequest>(OPEN_WEB_PAGE_EVENT, { detail: request }));
 }
 
-/** A web page is attached to be seen: .html and .htm open in a web pane. */
+/** A web page or a PDF is attached to be seen: .html, .htm and .pdf open in a web pane. */
 export function isWebPageName(name: string): boolean {
-  return /\.html?$/i.test(name);
+  return /\.(html?|pdf)$/i.test(name);
+}
+
+function isPdfUrl(absolute: string): boolean {
+  return /\.pdf$/i.test(new URL(absolute).pathname);
 }
 
 /** A task's HTML file, through its folder URL so the pictures beside it load. */
@@ -57,8 +65,11 @@ export function openTaskFileInWebPane(taskId: string, key: string, name: string)
 
 /** A repo HTML file, with [edit file] in its header; one no page is served for (node_modules) opens as text. */
 export function openRepoFileInWebPane(path: string): void {
-  void fetchWebPageUrl(`path=${encodeURIComponent(path)}&ignored`)
-    .then((url) => dispatchWebPageRequest({ url, title: path.split("/").pop() ?? path, repoPath: path }), () => openFileForEditing(path));
+  const pdf = /\.pdf$/i.test(path);
+  void fetchWebPageUrl(`path=${encodeURIComponent(path)}&ignored`).then(
+    (url) => dispatchWebPageRequest({ url, title: path.split("/").pop() ?? path, repoPath: pdf ? undefined : path }),
+    (error: unknown) => (pdf ? showError(error) : openFileForEditing(path)),
+  );
 }
 
 async function fetchWebPageUrl(query: string): Promise<string> {
@@ -141,8 +152,11 @@ export function installWebPanes(host: WebPanesHost): void {
 /** The pane: moon's header (where, [reload], [open in browser]) over the page. */
 function createWebPaneElement(url: string, repoPath?: string): HTMLElement {
   const absolute = new URL(url, location.href).href;
+  const pdf = isOwnOrigin(absolute) && isPdfUrl(absolute);
   const frame = createElement("iframe", { class: "web-pane-frame", title: absolute, referrerpolicy: "no-referrer" });
-  frame.setAttribute("sandbox", isOwnOrigin(absolute) ? SANDBOX : `${SANDBOX} allow-same-origin`);
+  if (!pdf) frame.setAttribute("sandbox", isOwnOrigin(absolute) ? SANDBOX : `${SANDBOX} allow-same-origin`);
+  const openLabel = pdf && isInDesktopWindow() ? "[open externally]" : "[open in browser]";
+  const openHover = pdf && isInDesktopWindow() ? "Open the PDF in the system's PDF app" : "Open the page in a browser tab";
   const notice = createElement("div", { class: "web-pane-notice hidden" });
   const openOutside = () => window.open(absolute, "_blank", "noopener,noreferrer");
   const loadPage = () => {
@@ -158,7 +172,7 @@ function createWebPaneElement(url: string, repoPath?: string): HTMLElement {
       notice.replaceChildren(
         createElement("div", {}, verdict.reason ?? "This page could not be shown here."),
         createElement("div", { class: "web-pane-notice-buttons" },
-          createWebPaneButton("[open in browser]", "Open the page in a browser tab", openOutside),
+          createWebPaneButton(openLabel, openHover, openOutside),
           createWebPaneButton("[reload]", "Try again", loadPage)),
       );
       notice.classList.remove("hidden");
@@ -172,7 +186,7 @@ function createWebPaneElement(url: string, repoPath?: string): HTMLElement {
         frame.removeAttribute("src");
         loadPage();
       }),
-      createWebPaneButton("[open in browser]", "Open the page in a browser tab", openOutside)),
+      createWebPaneButton(openLabel, openHover, openOutside)),
   );
   loadPage();
   return createElement("div", { class: "web-pane" }, header, createElement("div", { class: "web-pane-body" }, frame, notice));

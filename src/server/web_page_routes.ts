@@ -47,6 +47,7 @@ const WEB_PAGE_CONTENT_TYPES: Record<string, string> = {
   ".wav": "audio/wav",
   ".txt": "text/plain; charset=utf-8",
   ".csv": "text/plain; charset=utf-8",
+  ".pdf": "application/pdf",
 };
 
 const SANDBOX_HEADERS = {
@@ -55,6 +56,21 @@ const SANDBOX_HEADERS = {
   "cache-control": "no-store",
   "referrer-policy": "no-referrer",
 };
+
+/**
+ * A PDF gets no CSP sandbox: Chrome and WebKit refuse to show a PDF in a sandboxed frame. A PDF
+ * runs no page script, and nosniff keeps it from being read as anything but a PDF.
+ */
+const PDF_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+};
+
+/** A PDF opens in a web pane as a page does, unsandboxed (see PDF_HEADERS). */
+export function isPdfName(name: string): boolean {
+  return /\.pdf$/i.test(name);
+}
 
 const FRAME_CHECK_TIMEOUT_MS = 3000;
 
@@ -113,17 +129,23 @@ export function resolveWebPageAsset(folder: string, relativePath: string): strin
   return full;
 }
 
+/** The file a `/web-page/<signed folder>/<name>` path names; throws UserError for anything else. */
+export function resolveWebPageUrlPath(token: string, pathname: string): string {
+  const rest = pathname.slice(WEB_PAGE_PREFIX.length);
+  const slash = rest.indexOf("/");
+  const folder = pathname.startsWith(WEB_PAGE_PREFIX) && slash > 0 ? readSignedWebPageFolder(token, rest.slice(0, slash)) : null;
+  if (!folder) throw new UserError("no such page");
+  const relativePath = rest.slice(slash + 1).split("/").map((part) => decodeURIComponent(part)).join("/");
+  return resolveWebPageAsset(folder, relativePath);
+}
+
 /** `/web-page/...`: no cookie (the page is sandboxed), so the signature is the permission. */
 export function serveWebPageFile(context: WebPageContext, request: IncomingMessage, response: ServerResponse, pathname: string): void {
   if (!isHostLocal(request.headers.host, context.port)) return sendPlainText(response, 403, "not a local host");
-  const rest = pathname.slice(WEB_PAGE_PREFIX.length);
-  const slash = rest.indexOf("/");
-  const folder = slash > 0 ? readSignedWebPageFolder(context.token, rest.slice(0, slash)) : null;
-  if (!folder) return sendPlainText(response, 404, "no such page");
   try {
-    const relativePath = rest.slice(slash + 1).split("/").map((part) => decodeURIComponent(part)).join("/");
-    const path = resolveWebPageAsset(folder, relativePath);
-    response.writeHead(200, { "content-type": WEB_PAGE_CONTENT_TYPES[extname(path).toLowerCase()]!, ...SANDBOX_HEADERS });
+    const path = resolveWebPageUrlPath(context.token, pathname);
+    const headers = isPdfName(path) ? PDF_HEADERS : SANDBOX_HEADERS;
+    response.writeHead(200, { "content-type": WEB_PAGE_CONTENT_TYPES[extname(path).toLowerCase()]!, ...headers });
     response.end(readFileSync(path));
   } catch (error) {
     sendPlainText(response, error instanceof UserError || error instanceof URIError ? 404 : 500, error instanceof Error ? error.message : "error");

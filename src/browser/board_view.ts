@@ -59,6 +59,7 @@ export function renderBoardView(
   dropMarksOfGoneTasks(board, state.marks);
   attachMarksClearOnBoardClick(container, state, actions);
   const scrollLeft = container.scrollLeft;
+  const hoveredTaskId = container.querySelector<HTMLElement>(".card:hover, .card.hover-held")?.dataset.taskId;
   const listScrolls = new Map(
     [...container.querySelectorAll<HTMLElement>(".card-list")].map((list) => [list.dataset.columnId, list.scrollTop]),
   );
@@ -71,10 +72,27 @@ export function renderBoardView(
   container.scrollLeft = scrollLeft;
   for (const list of container.querySelectorAll<HTMLElement>(".card-list")) list.scrollTop = listScrolls.get(list.dataset.columnId) ?? 0;
   updateAllCardListWindows(container);
+  if (hoveredTaskId) holdHoverOnRebuiltCard(container, hoveredTaskId);
   attachCardWindowUpdates(container);
   lockWheelScrollToOneAxis(container);
   renderFilterTally(board, state.query);
   renderWorkOnMarkedButton(board, state, actions);
+}
+
+/**
+ * A card rebuilt under a still pointer is not `:hover` until the browser looks again: its
+ * [tags] and [start] fade out and back in on every rebuild, which an agent's output brings.
+ * The new card keeps the hover's look until the pointer moves and `:hover` takes over.
+ */
+function holdHoverOnRebuiltCard(container: HTMLElement, taskId: string): void {
+  const card = container.querySelector<HTMLElement>(`.card[data-task-id="${CSS.escape(taskId)}"]`);
+  if (!card) return;
+  card.classList.add("hover-held");
+  const letGo = () => {
+    card.classList.remove("hover-held");
+    document.removeEventListener("pointermove", letGo, true);
+  };
+  document.addEventListener("pointermove", letGo, true);
 }
 
 /** Restyle the cards after the marks changed, without rebuilding the board. */

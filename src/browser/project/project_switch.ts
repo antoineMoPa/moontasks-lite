@@ -20,7 +20,7 @@ interface SwitchAnswer {
 /** What a server from before Switch Project… answers: the page is newer than the server. */
 const OLD_SERVER_ERROR = "no such route";
 
-async function requestSwitchJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function requestSwitchJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },

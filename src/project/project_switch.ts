@@ -128,25 +128,39 @@ export type BoardReached = { url: string } | { openedWindow: true };
  */
 async function askBoardUrlOfServedRepo(repoPath: string): Promise<BoardReached | null> {
   const older: number[] = [];
-  const names = new Set([repoPath]);
-  try {
-    names.add(realpathSync(repoPath));
-  } catch {
-    // Only the name given.
-  }
-  for (const name of names) {
-    for (const pid of findLiteServersOfRepo(name)) {
-      if (pid === process.pid) continue;
-      const answer = await askMoonProcess(pid, { ask: "board_url" }).catch(() => null);
-      if (answer?.answer === "board_url") return { url: answer.url };
-      if (answer?.answer === "refused" && answer.reason !== STILL_STARTING) older.push(pid);
-    }
+  for (const pid of listOtherLiteServersOfRepo(repoPath)) {
+    const answer = await askMoonProcess(pid, { ask: "board_url" }).catch(() => null);
+    if (answer?.answer === "board_url") return { url: answer.url };
+    if (answer?.answer === "refused" && answer.reason !== STILL_STARTING) older.push(pid);
   }
   for (const pid of older) {
     const answer = await askMoonProcess(pid, { ask: "open_window" }).catch(() => null);
     if (answer?.answer === "opened") return { openedWindow: true };
   }
   return null;
+}
+
+/** The lite servers serving `repoPath` (as typed, or by its real path), this one left out. */
+function listOtherLiteServersOfRepo(repoPath: string): number[] {
+  const names = new Set([repoPath]);
+  try {
+    names.add(realpathSync(repoPath));
+  } catch {
+    // Only the name given.
+  }
+  return [...new Set([...names].flatMap((name) => findLiteServersOfRepo(name)))].filter((pid) => pid !== process.pid);
+}
+
+/**
+ * Ask the lite server serving `repoPath` to open a window of its board, so the window lives and
+ * quits with that server, not this one. False when no server opened one.
+ */
+export async function askServerOfRepoToOpenWindow(repoPath: string): Promise<boolean> {
+  for (const pid of listOtherLiteServersOfRepo(repoPath)) {
+    const answer = await askMoonProcess(pid, { ask: "open_window" }).catch(() => null);
+    if (answer?.answer === "opened") return true;
+  }
+  return false;
 }
 
 /** `~/.moontasks/lite-servers.log`: what servers started by a switch print. */

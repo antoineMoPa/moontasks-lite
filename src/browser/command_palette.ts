@@ -9,6 +9,7 @@ import {
   buildCommandRows,
   buildCommandSections,
   buildContentRow,
+  buildCreatePathRow,
   buildFileRow,
   buildFolderRow,
   buildQuickTaskSection,
@@ -31,7 +32,7 @@ import {
   type HistoryReach,
   type ShownEntry,
 } from "./palette_history.js";
-import { completeTypedLine, isTypedPath, mergeFoundPaths, type FoundPath } from "./palette_paths.js";
+import { completeTypedLine, findPathToCreate, isTypedPath, mergeFoundPaths, type FoundPath } from "./palette_paths.js";
 import { renderHistoryBox } from "./palette_history_box.js";
 import { buildShellSection, readShellLine, ShellOutputBox } from "./palette_shell.js";
 import { refreshKnownSubmodules } from "./review_pane.js";
@@ -250,7 +251,12 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
     const fileRows = files.found.map((found) =>
       found.kind === "folder" ? buildFolderRow(found.line, typeFilePath) : buildFileRow(found.path, found.line ?? found.path, repoPath, closePalette));
     const contentRows = contents.found.map((match) => buildContentRow(match, repoPath, includeIgnored, closePalette));
-    if (mode === "files") return [{ kind: "files", header: null, rows: fileRows, keepsEnd: true }];
+    if (mode === "files") {
+      // Once the search is in: a typed path that names nothing can be created.
+      const toCreate = files.busy || files.error ? null : findPathToCreate(query, files.found);
+      const createRows = toCreate ? [buildCreatePathRow(toCreate, repoPath, typeFilePath, closePalette)] : [];
+      return [{ kind: "files", header: null, rows: [...fileRows, ...createRows], keepsEnd: true }];
+    }
     if (mode === "contents") return [{ kind: "contents", header: null, rows: contentRows, keepsEnd: true }];
     // A line of shell lists nothing else.
     const shellLine = readShellLine(query, isPaletteShellOn());

@@ -13,7 +13,8 @@ import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
 import { paintReviewWorkspaceColor } from "../project/workspace_paint.js";
 import { runWhenPointerIsUp } from "../pointer_hold.js";
-import { describeTarget, renderDiffView, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
+import { describeTarget, fillHunkOfId, renderDiffView, setHunkFilledListener, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
+import { installReviewFind } from "./review_find.js";
 
 // The review wears its window's workspace color, as everything in a moon window does.
 api.fetchProject().then((project) => paintReviewWorkspaceColor(project.workspaceColor), () => undefined);
@@ -32,6 +33,12 @@ const minimapSlider = document.getElementById("minimap-slider")!;
 
 let state: DiffViewState | null = null;
 let commitPanel: CommitPanel | null = null;
+const reviewFind = installReviewFind({
+  diff,
+  readShownFiles: () => state?.data.diff.files.filter((file) => !file.binary && !state?.collapsedFiles.has(file.path)) ?? [],
+  fillHunk: (hunkId) => fillHunkOfId(diff, hunkId),
+});
+setHunkFilledListener(() => reviewFind.refreshFindMarks());
 
 const actions: DiffViewActions = {
   selectLines(selection: LineSelection | null, openComposer: boolean) {
@@ -151,6 +158,7 @@ function renderReviewPage(): void {
   renderSidebar(state.data);
   renderDiffView(diff, state, actions);
   diff.scrollTop = scrollTop;
+  reviewFind.refreshFindMarks();
   requestAnimationFrame(() => drawReviewMinimap(diff, minimap, minimapLayer, minimapSlider));
 }
 

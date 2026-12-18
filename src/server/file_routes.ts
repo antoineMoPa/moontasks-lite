@@ -9,11 +9,12 @@
 import { readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
-import { listRepoFiles } from "../repo/repo_search.js";
+import { forgetRepoFileLists, listRepoFiles } from "../repo/repo_search.js";
 import { UserError } from "../store/board_file.js";
 import { describeTabPathToOpen } from "../files/tab_paths.js";
 import { isEncryptedName, isPictureName, PICTURE_CONTENT_TYPES, readExtension } from "../files/file_names.js";
 import { decryptWithPassphrase, encryptWithPassphrase } from "../files/gpg_files.js";
+import { createRepoPath } from "../files/created_paths.js";
 import {
   describeRepoRelativePath,
   resolveRepoFileForReading,
@@ -69,6 +70,12 @@ async function routeFileRequest(repoPath: string, request: IncomingMessage, resp
     case "PUT /api/files/write": {
       const body = await readJsonBody(request);
       return sendJson(response, 200, writePlainFile(repoPath, readString(body, "path"), readString(body, "content", true)));
+    }
+    case "POST /api/files/create": {
+      const body = await readJsonBody(request);
+      const made = createRepoPath(repoPath, readString(body, "path"));
+      forgetRepoFileLists();
+      return sendJson(response, 200, made);
     }
     case "POST /api/files/decrypt": {
       const body = await readJsonBody(request);

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isEncryptedName, resolvePathBesideFile } from "./file_names.js";
 import { decryptWithPassphrase, encryptWithPassphrase } from "./gpg_files.js";
+import { createRepoPath } from "./created_paths.js";
 import { resolveRepoFileForReading, resolveRepoFileForWriting, splitRepoRelativePath } from "./repo_paths.js";
 import { decryptRepoFile, readFileForTab, writeEncryptedFile, writePlainFile } from "../server/file_routes.js";
 
@@ -125,4 +126,19 @@ test("text encrypted with a passphrase opens with it and only with it (throwaway
     rmSync(home, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the finder creates a missing file or folder with its folders, and never outside the repo", () => {
+  const root = createDemoRepo();
+  const outside = mkdtempSync(join(tmpdir(), "mtl-outside-"));
+  symlinkSync(outside, join(root, "out"));
+  assert.deepEqual(createRepoPath(root, "docs/deep/new.md"), { path: "docs/deep/new.md", kind: "file", created: true });
+  assert.equal(readFileSync(join(root, "docs", "deep", "new.md"), "utf8"), "");
+  assert.deepEqual(createRepoPath(root, "a/b/"), { path: "a/b/", kind: "folder", created: true });
+  assert.ok(existsSync(join(root, "a", "b")));
+  assert.deepEqual(createRepoPath(root, "src/main.ts"), { path: "src/main.ts", kind: "file", created: false });
+  assert.equal(readFileSync(join(root, "src", "main.ts"), "utf8"), "export const one = 1;\n");
+  assert.throws(() => createRepoPath(root, "src"), /already a folder/);
+  for (const bad of ["out/x.md", "out/new/", ".git/x", "../x", "/tmp/x", "notes.md.gpg"]) assert.throws(() => createRepoPath(root, bad), Error, bad);
+  assert.deepEqual(readdirSync(outside), []);
 });

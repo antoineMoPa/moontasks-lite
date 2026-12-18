@@ -34,6 +34,9 @@ export const filesApi = {
     requestFilesJson<FileRead>("GET", `${withPath("read", path)}${since ? `&since=${encodeURIComponent(since)}` : ""}`),
   /** The path a tab opens a file picked by its absolute path by: the server grants that one file. */
   openPickedFile: (path: string) => requestFilesJson<{ path: string }>("POST", "/api/files/open", { path }),
+  /** Creates a file, or a folder for a path ending in `/`, with the folders it lacks. */
+  createPath: (path: string) =>
+    requestFilesJson<{ path: string; kind: "file" | "folder"; created: boolean }>("POST", "/api/files/create", { path }),
   writeFile: (path: string, content: string) =>
     requestFilesJson<{ version: string }>("PUT", "/api/files/write", { path, content }),
   decryptFile: (path: string, passphrase: string) =>

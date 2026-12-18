@@ -7,6 +7,7 @@ import { openPaletteInMode } from "../command_palette.js";
 import { openProjectSettings } from "../project/project_pane.js";
 import { openSwitchProjectScreen } from "../project/project_switch.js";
 import { restartBoardServer } from "../server_restart.js";
+import { isInDesktopWindow, openNewBoardWindow } from "../desktop_window.js";
 import {
   canTargetRunCommand,
   describeProjectChord,
@@ -74,6 +75,7 @@ export function createAppMenuBar(actions: AppMenuActions): HTMLElement {
       { kind: "item", label: "Submodule Status", run: openSubmodulesPane },
     ] },
     { title: "Window", entries: () => [
+      { kind: "item", label: "New Window", ...(IS_MAC && isInDesktopWindow() ? { shortcut: "⌘N" } : {}), run: openNewBoardWindow },
       { kind: "item", label: "New Shell", shortcut: `${MOD}T`, run: () => requestShellAtRepo(".") },
       { kind: "item", label: "Close Tab", shortcut: `${MOD}W`, run: actions.closeActiveTab },
       { kind: "separator" },

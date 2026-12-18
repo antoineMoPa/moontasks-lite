@@ -48,3 +48,18 @@ export function completeTypedLine(typed: string, completion: PathCompletion | un
   const line = highlighted?.line ?? (highlighted?.kind === "file" ? highlighted.path : undefined);
   return line && line !== typed ? line : null;
 }
+
+/**
+ * The repo path the finder offers to create for what is typed: a folder when it ends in `/`.
+ * Null when it names something found, or leaves the repo (`/`, `~`, `..`), where nothing is created.
+ */
+export function findPathToCreate(query: string, found: FoundPath[]): { path: string; kind: "file" | "folder" } | null {
+  const typed = query.trim().replace(/^(\.\/)+/, "");
+  if (!typed || typed === "/" || /[*?]/.test(typed) || typed.startsWith("/") || typed.startsWith("~")) return null;
+  const parts = typed.split("/").filter(Boolean);
+  if (!parts.length || parts.some((part) => part === ".." || part === ".")) return null;
+  const kind = typed.endsWith("/") ? "folder" : "file";
+  const path = `${parts.join("/")}${kind === "folder" ? "/" : ""}`;
+  const isFound = found.some((entry) => entry.kind === "folder" ? entry.line.replace(/^(\.\/)+/, "") === path || entry.line === `${path}/` : entry.path === path);
+  return isFound ? null : { path, kind };
+}

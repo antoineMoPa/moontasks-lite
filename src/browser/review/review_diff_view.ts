@@ -47,6 +47,18 @@ const LAZY_MARGIN_PX = 1500;
 let lazyHunks: IntersectionObserver | null = null;
 const fillersOfLazyHunks = new WeakMap<Element, () => void>();
 let minimapCards: MinimapCard[] = [];
+let afterHunkFilled: () => void = () => undefined;
+
+/** Called each time a hunk out of view gets its rows: the find bar marks its matches in them. */
+export function setHunkFilledListener(listener: () => void): void {
+  afterHunkFilled = listener;
+}
+
+/** Draw a hunk's rows now, even far from the view: the find bar scrolls to a match in it. */
+export function fillHunkOfId(container: HTMLElement, hunkId: string): void {
+  const rows = container.querySelector(`.hunk__rows[data-hunk-id="${CSS.escape(hunkId)}"]`);
+  if (rows && fillersOfLazyHunks.has(rows)) fillLazyHunk(rows);
+}
 
 /** The hunk cards drawn last, for the minimap to fold from. */
 export function listMinimapCards(): MinimapCard[] {
@@ -66,8 +78,11 @@ function watchLazyHunks(container: HTMLElement): void {
 
 function fillLazyHunk(rows: Element): void {
   lazyHunks?.unobserve(rows);
-  fillersOfLazyHunks.get(rows)?.();
+  const filler = fillersOfLazyHunks.get(rows);
   fillersOfLazyHunks.delete(rows);
+  if (!filler) return;
+  filler();
+  afterHunkFilled();
 }
 
 export function renderDiffView(container: HTMLElement, state: DiffViewState, actions: DiffViewActions): void {

@@ -241,3 +241,11 @@ code { font-family: var(--font-code); }
 .commit-panel__file { display: flex; align-items: center; gap: 6px; height: var(--file-row-h); font: var(--small-size) var(--font-code); }
 .commit-panel__file-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .commit-panel__file .dot { position: static; flex: 0 0 6px; margin-top: 0; }
+
+/* ===== find bar (⌘F) ===== */
+.review-find { position: absolute; top: 36px; right: calc(var(--minimap-w) + 14px); z-index: 30; display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px #0008; }
+.review-find.hidden { display: none; }
+.review-find__input { width: 220px; background: var(--bg); color: var(--ink); border: 1px solid var(--accent); padding: 3px 7px; outline: none; font: inherit; }
+.review-find__count { min-width: 64px; font-size: var(--tiny-size); color: var(--muted); }
+::highlight(review-find) { background-color: #f0b35a80; color: var(--ink); }
+::highlight(review-find-current) { background-color: #f0b35acc; color: #10141c; }

@@ -22,9 +22,15 @@ export function installDesktopWindow(): void {
     if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === "KeyN") {
       event.preventDefault();
       event.stopPropagation();
-      void fetch("/api/desktop/new-window", { method: "POST" });
+      openNewBoardWindow();
     }
   }, true);
+}
+
+/** Another window on this board: a desktop window through the server, a browser tab otherwise. */
+export function openNewBoardWindow(): void {
+  if (isInDesktopWindow()) void fetch("/api/desktop/new-window", { method: "POST" });
+  else window.open("/", "_blank");
 }
 
 function attachLinkRouterToClickedLink(event: MouseEvent): void {

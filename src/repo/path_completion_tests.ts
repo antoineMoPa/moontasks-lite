@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { completeTypedLine, mergeFoundPaths } from "../browser/palette_paths.js";
+import { completeTypedLine, findPathToCreate, mergeFoundPaths } from "../browser/palette_paths.js";
 import { completeTypedPath } from "./path_completion.js";
 import { findRepoFiles } from "./repo_search.js";
 
@@ -92,4 +92,12 @@ test("Tab completes as far as the entries agree, then with the highlighted row",
   assert.equal(complete("dist/server/cli"), "dist/server/cli.js");
   assert.equal(complete("dist/server/cli.js"), null);
   assert.equal(complete("dist/nothing"), null);
+});
+
+test("the finder offers to create a typed repo path that names nothing, a folder when it ends in /", () => {
+  assert.deepEqual(findPathToCreate("src/new.ts", []), { path: "src/new.ts", kind: "file" });
+  assert.deepEqual(findPathToCreate("./docs/notes/", []), { path: "docs/notes/", kind: "folder" });
+  assert.equal(findPathToCreate("src/main.ts", [{ kind: "file", path: "src/main.ts" }]), null);
+  assert.equal(findPathToCreate("src/", [{ kind: "folder", line: "src/" }]), null);
+  for (const outside of ["", "  ", "/etc/x", "~/x", "../x", "src/../x", "*.ts"]) assert.equal(findPathToCreate(outside, []), null, outside);
 });

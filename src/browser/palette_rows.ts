@@ -10,8 +10,10 @@ import { canTargetRunCommand, describeProjectCommand, readProject, runProjectCom
 import type { BoardView, HistoryThing, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api, describeReviewUrl, requestShellAtRepo } from "./api_client.js";
 import { openRepoReviewPane, openReviewPane, openSubmoduleReview, openSubmodulesPane, readKnownSubmodules } from "./review_pane.js";
-import { openFileInTab, openPickedFileInTab } from "./files/file_opening.js";
+import { openFileForEditing, openFileInTab, openPickedFileInTab } from "./files/file_opening.js";
 import { showError } from "./dom_helpers.js";
+import { filesApi } from "./files/files_api.js";
+import { sharedFileTree } from "./files/file_tree.js";
 import { recordInPaletteHistory } from "./palette_history.js";
 import { openWireTab } from "./wire/wire_tab.js";
 import { openWorkLogAtNewEntry } from "./files/work_log_opening.js";
@@ -194,6 +196,36 @@ export function buildFileRow(path: string, shown: string, repoPath: string, clos
 /** A folder that completes the typed path: going into it puts it on the line. */
 export function buildFolderRow(line: string, goIntoFolder: (line: string) => void): PaletteRow {
   return { title: `${line.split("/").at(-2) ?? ""}/`, description: line, staysOpen: true, run: () => goIntoFolder(line) };
+}
+
+/**
+ * The finder's last row when the typed path names nothing: it creates the file and opens it, or
+ * creates the folder and goes into it.
+ */
+export function buildCreatePathRow(
+  target: { path: string; kind: "file" | "folder" },
+  repoPath: string,
+  goIntoFolder: (line: string) => void,
+  closePalette: ClosePalette,
+): PaletteRow {
+  return {
+    title: `Create ${target.kind} ${target.path}`,
+    description: target.kind === "folder" ? "and its missing parent folders" : "empty, with its missing folders",
+    hover: `${repoPath}/${target.path}`,
+    prefix: { text: "+" },
+    staysOpen: target.kind === "folder",
+    run: () => {
+      void filesApi.createPath(target.path).then((made) => {
+        sharedFileTree.forgetFileList();
+        sharedFileTree.refreshFileListIfStale();
+        if (made.kind === "folder") return goIntoFolder(made.path);
+        closePalette();
+        // An empty file is opened to be written.
+        if (made.created) openFileForEditing(made.path);
+        else openFileInTab(made.path);
+      }, showError);
+    },
+  };
 }
 
 /** A matching line's row: the line over where it is. */

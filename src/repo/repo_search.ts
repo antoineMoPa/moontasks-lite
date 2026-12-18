@@ -22,6 +22,11 @@ const NEVER_SEARCHED = /(^|\/)node_modules\//;
 
 const cachedFiles = new Map<string, { at: number; files: string[] }>();
 
+/** Drop the repo's cached file lists: a file was just made, and the next list has it. */
+export function forgetRepoFileLists(): void {
+  cachedFiles.clear();
+}
+
 export function listRepoFiles(repoPath: string, includeIgnored = false): string[] {
   const key = `${includeIgnored ? "all" : "tracked"}:${repoPath}`;
   const cached = cachedFiles.get(key);

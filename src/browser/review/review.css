@@ -246,7 +246,7 @@ code { font-family: var(--font-code); }
 .commit-panel__terminal.hidden { display: none; }
 .commit-panel__terminal .terminal-tab { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .commit-panel__terminal .terminal-host { flex: 1; min-height: 0; }
-.commit-panel__terminal .terminal-host.wterm { border-radius: 0; box-shadow: none; --term-bg: var(--code-bg); --term-fg: var(--ink); --term-cursor: var(--accent); height: 100%; }
+.commit-panel__terminal .terminal-host.wterm { border-radius: 0; box-shadow: none; --term-bg: var(--code-bg); --term-fg: var(--ink); --term-cursor: var(--accent); --term-font-size: 12px; height: 100%; }
 .commit-panel__terminal .terminal-status:empty { display: none; }
 .commit-panel__terminal .terminal-status { padding: 4px 8px; color: var(--warn); font-size: var(--small-size); }
 .commit-panel__staged { border-top: 1px solid var(--line); padding-top: 6px; }

@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import * as pty from "@lydell/node-pty";
 import { AGENT_QUIET_SECS } from "../board_types.js";
 import { renderTerminalText } from "./terminal_text.js";
+import { addUtf8LocaleToEnv } from "./utf8_locale.js";
 
 const REPLAY_LIMIT_CHARS = 256 * 1024;
 /** An ended shell stays listed this long so its tab can show how it ended. */
@@ -197,7 +198,7 @@ export class PtySession {
         cols,
         rows,
         cwd: this.launch.cwd,
-        env: this.launch.env,
+        env: addUtf8LocaleToEnv(this.launch.env),
       });
     } catch (error) {
       this.keepReplayOutput(`moontasks-lite could not start ${this.launch.file}: ${String(error)}\r\n`);

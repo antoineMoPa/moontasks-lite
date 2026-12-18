@@ -1,5 +1,5 @@
-// A review's change as files and hunks: the commit it names, or else the repo's working tree
-// against HEAD with new files counted as added whole.
+// A review's change as files and hunks: the commit it names, or a range of them (`base..tip`,
+// a whole pull request), or else the repo's working tree against HEAD with new files counted as added whole.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,7 +9,7 @@ import type { DiffFile, DiffHunk, DiffLine, FileStage, ReviewDiff } from "../boa
 import { readFileStages } from "../commit/commit_state.js";
 import { UserError } from "../store/board_file.js";
 
-/** What a review shows: a repo under the board (`.` when none is named) and a commit, or its local changes. */
+/** What a review shows: a repo under the board (`.` when none is named) and a commit or a range, or its local changes. */
 export interface ReviewSource {
   repo?: string | null;
   commit?: string | null;
@@ -24,6 +24,26 @@ export function findReviewRepoPath(boardRepo: string, review: ReviewSource | nul
   return reviewRepo;
 }
 
+/** A commit range (`base..tip`, or `base...tip` from their merge base) split in its two ends, else null. */
+export function splitCommitRange(commit: string): { base: string; tip: string; mergeBase: boolean } | null {
+  const match = /^(.+?)(\.\.\.?)(.+)$/.exec(commit.trim());
+  if (!match) return null;
+  return { base: match[1]!, tip: match[3]!, mergeBase: match[2] === "..." };
+}
+
+/** The commit a review's change ends on: the tip of its range, or the commit itself. */
+export function findTipOfCommit(commit: string): string {
+  return splitCommitRange(commit)?.tip ?? commit.trim();
+}
+
+/** A `commit:` value git reads as a revision, never as an option. */
+function checkCommitRevision(commit: string): string {
+  const trimmed = commit.trim();
+  if (!/^[\w./~^@{}-]+$/.test(trimmed) || trimmed.startsWith("-") || /\.\.\.?-/.test(trimmed))
+    throw new UserError(`the review's commit is not a commit or a range: ${commit}`);
+  return trimmed;
+}
+
 export function readReviewDiff(boardRepo: string, review: ReviewSource | null): ReviewDiff {
   const repoPath = findReviewRepoPath(boardRepo, review);
   const git = (args: string[]) =>
@@ -31,7 +51,10 @@ export function readReviewDiff(boardRepo: string, review: ReviewSource | null): 
   const commit = review?.commit ?? null;
   let files: DiffFile[];
   if (commit) {
-    files = parseUnifiedDiff(git(["show", "--format=", "--patch", "-M", "-U3", "--no-color", commit]));
+    const revision = checkCommitRevision(commit);
+    files = splitCommitRange(revision)
+      ? parseUnifiedDiff(git(["diff", "--patch", "-M", "-U3", "--no-color", revision]))
+      : parseUnifiedDiff(git(["show", "--format=", "--patch", "-M", "-U3", "--no-color", revision]));
   } else {
     const hasHead = (() => {
       try {

@@ -21,7 +21,10 @@ export function saveCommentDraft({ selection, composerOpen, composerText }: Diff
 export function readCommentDraft(data: ReviewPageData): Pick<DiffViewState, "selection" | "composerOpen" | "composerText"> {
   const stored = sessionStorage.getItem(storageKey);
   const draft = stored ? (JSON.parse(stored) as CommentDraft) : null;
-  const hunk = data.diff.files.find((file) => file.path === draft?.selection.path)?.hunks.find((candidate) => candidate.id === draft?.selection.hunkId);
+  const hunk = data.diff.files
+    .filter((file) => file.path === draft?.selection.path)
+    .flatMap((file) => file.hunks)
+    .find((candidate) => candidate.id === draft?.selection.hunkId);
   if (!draft || !hunk || draft.selection.last >= hunk.lines.length) return { selection: null, composerOpen: false, composerText: "" };
   return { selection: draft.selection, composerOpen: true, composerText: draft.text };
 }

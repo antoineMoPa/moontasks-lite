@@ -190,7 +190,7 @@ function renderCardReviews(task: TaskCardView, actions: BoardActions): HTMLEleme
   const count = task.reviews.length === 1 ? "1 review" : `${task.reviews.length} reviews`;
   const summary = createElement(
     "a",
-    { class: `card-reviews-summary${openCount ? "" : " done"}`, href: describeReviewUrl(task.id), target: "_blank", title: "Open the task's review" },
+    { class: `card-reviews-summary${openCount ? "" : " done"}`, href: describeReviewUrl(task.id), target: "_blank", title: "Open every review of the task in one page" },
     renderReviewMark(openCount > 0),
     count,
   );

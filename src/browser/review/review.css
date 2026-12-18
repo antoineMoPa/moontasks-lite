@@ -92,6 +92,18 @@ code { font-family: var(--font-code); }
 .commit-row { padding: 4px 6px; border-radius: var(--radius); margin: 4px 0 6px; }
 .commit-row.is-active { background: var(--control-active-bg); }
 .commit-row__title { color: var(--accent); } .commit-row__sub { font-size: var(--tiny-size); color: var(--muted); }
+
+/* ===== a page of every review: a banner where each review's change starts ===== */
+.dir--review { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0; }
+.commit-row:not(.is-active) { cursor: pointer; } .commit-row:not(.is-active):hover { background: var(--row-hover-bg); }
+.review-section { margin: 22px 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: var(--radius); background: var(--panel); scroll-margin-top: 8px; }
+.review-section__facts { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; font-size: var(--small-size); color: var(--muted); }
+.review-section__repo { color: var(--ink); font-weight: 400; } .review-section__branch { color: var(--muted); }
+.review-section__pr { color: var(--accent-2); text-decoration: none; } .review-section__pr:hover { text-decoration: underline; }
+.review-section__status { margin-left: auto; text-transform: uppercase; font-size: var(--tiny-size); }
+.review-section__subject { color: var(--accent); margin-top: 4px; }
+.review-section__error { color: var(--warn); margin-top: 4px; font-size: var(--small-size); }
 .empty { color: var(--muted); margin-top: 2px; padding-left: 0; }
 .history-row { display: flex; justify-content: space-between; padding: 4px 6px; }
 .history-row__sha { font-size: var(--small-size); color: var(--muted); }

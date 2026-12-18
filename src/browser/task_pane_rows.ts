@@ -112,7 +112,7 @@ export function renderReviewRows(task: TaskCardView, refreshBoard: () => void): 
     createElement(
       "div",
       { class: "pane-section-title" },
-      createReviewLink({ href: describeReviewUrl(task.id), target: "_blank", title: "Open the task's review" }, count, `review - ${task.title}`),
+      createReviewLink({ href: describeReviewUrl(task.id), target: "_blank", title: "Open every review of the task in one page" }, count, `review - ${task.title}`),
     ),
     ...task.reviews.map((review) => renderReviewRow(task, review, refreshBoard)),
   );

@@ -2,7 +2,7 @@
 // lines with the accent bar, the speech bubble that opens the composer, and the comments
 // under the lines they are on.
 
-import type { CommentTarget, DiffFile, DiffHunk, ReviewComment, ReviewPageData } from "../../board_types.js";
+import type { CommentTarget, DiffFile, DiffHunk, ReviewComment, ReviewPageData, ReviewSection } from "../../board_types.js";
 import { createElement } from "../dom_helpers.js";
 import { captureCodeTextSelection, hasSelectedText, restoreCodeTextSelection } from "./code_text_selection.js";
 import { highlightCodeLine } from "./syntax_tokens.js";
@@ -32,7 +32,8 @@ export interface DiffViewActions {
   cancelComposer(): void;
   resolveComment(comment: ReviewComment): void;
   deleteComment(comment: ReviewComment): void;
-  toggleFile(path: string): void;
+  /** Fold or unfold a file, by its fold key (describeFileFoldKey). */
+  toggleFile(foldKey: string): void;
   /** Open the file itself in a tab, as ⌘-click on its name does in moon. */
   openFile(file: DiffFile): void;
 }
@@ -85,13 +86,22 @@ function fillLazyHunk(rows: Element): void {
   afterHunkFilled();
 }
 
+/** A file's key in the folded set: its path, and its section on a page of every review, where a
+ * path can stand in several changes. */
+export function describeFileFoldKey(file: DiffFile): string {
+  return file.section === undefined ? file.path : `${file.section}:${file.path}`;
+}
+
 export function renderDiffView(container: HTMLElement, state: DiffViewState, actions: DiffViewActions): void {
   const { files } = state.data.diff;
+  const { sections } = state.data;
   const selectedText = captureCodeTextSelection(container);
   minimapCards = [];
   watchLazyHunks(container);
-  const label = createElement("div", { class: "diff__label" }, state.data.diff.commit ? "commit" : "unstaged", createElement("b", {}, String(files.length)));
-  if (!files.length) {
+  const label = sections
+    ? createElement("div", { class: "diff__label" }, "reviews", createElement("b", {}, String(sections.length)), "files", createElement("b", {}, String(files.length)))
+    : createElement("div", { class: "diff__label" }, state.data.diff.commit ? (/\.\./.test(state.data.diff.commit) ? "commits" : "commit") : "unstaged", createElement("b", {}, String(files.length)));
+  if (!files.length && !sections?.length) {
     container.replaceChildren(label, createElement("div", { class: "empty-review" }, "No changes to review."));
     return;
   }
@@ -100,7 +110,12 @@ export function renderDiffView(container: HTMLElement, state: DiffViewState, act
   container.replaceChildren(
     label,
     orphans.length ? renderOrphanComments(orphans, actions) : "",
-    ...files.map((file, index) => renderFileBlock(file, index, state, actions)),
+    ...(sections
+      ? sections.flatMap((section, sectionIndex) => [
+        renderSectionBanner(section, sectionIndex),
+        ...files.flatMap((file, index) => (file.section === sectionIndex ? [renderFileBlock(file, index, state, actions)] : [])),
+      ])
+      : files.map((file, index) => renderFileBlock(file, index, state, actions))),
     createElement("div", { style: "height:300px" }),
   );
   // Selected text outlives the redraw that its own release, or a reload, brings.
@@ -113,11 +128,11 @@ export function renderDiffView(container: HTMLElement, state: DiffViewState, act
 }
 
 function renderFileBlock(file: DiffFile, index: number, state: DiffViewState, actions: DiffViewActions): HTMLElement {
-  const collapsed = state.collapsedFiles.has(file.path);
+  const collapsed = state.collapsedFiles.has(describeFileFoldKey(file));
   // The arrow folds the file; the path is text to select and copy, and ⌘-click opens it.
   const arrow = createElement("span", { class: "file-title__toggle", title: collapsed ? "show the file" : "fold the file away" },
     createElement("span", { class: "file-title__arrow", style: collapsed ? "transform: rotate(-90deg)" : "" }));
-  arrow.addEventListener("click", () => actions.toggleFile(file.path));
+  arrow.addEventListener("click", () => actions.toggleFile(describeFileFoldKey(file)));
   const path = createElement("span", { class: "file-title__path", title: "⌘-click to open the file" }, file.path);
   path.addEventListener("click", (event) => {
     if (event.metaKey || event.ctrlKey) actions.openFile(file);
@@ -140,6 +155,33 @@ function renderFileBlock(file: DiffFile, index: number, state: DiffViewState, ac
   }
   for (const hunk of file.hunks) block.append(renderHunk(file, hunk, state, actions));
   return block;
+}
+
+/** Where a review's change starts on a page of every review: its repo, branch, commit and pull
+ * request, then the subject of each review file that shows it. */
+function renderSectionBanner(section: ReviewSection, index: number): HTMLElement {
+  const [first] = section.reviews;
+  const repoName = section.repoPath.split("/").filter(Boolean).pop() ?? section.repoLabel;
+  const prs = [...new Map(section.reviews.filter((review) => review.pr).map((review) => [review.pr!, review.prUrl])).entries()];
+  const facts = createElement(
+    "div",
+    { class: "review-section__facts" },
+    createElement("span", { class: "review-section__repo", title: section.repoPath }, repoName),
+    first?.branch ? createElement("span", { class: "review-section__branch" }, first.branch) : "",
+    createElement("code", {}, section.commit ? shortenCommitLabel(section.commit) : "local changes"),
+    ...prs.map(([pr, url]) => {
+      const name = /^\d+$/.test(pr) ? `#${pr}` : pr;
+      return url ? createElement("a", { class: "review-section__pr", href: url, target: "_blank", rel: "noopener" }, name) : createElement("span", {}, name);
+    }),
+    createElement("span", { class: "review-section__status" }, [...new Set(section.reviews.map((review) => review.status))].join(", ")),
+  );
+  return createElement(
+    "div",
+    { class: "review-section", id: `section-${index}` },
+    facts,
+    ...section.reviews.map((review) => createElement("div", { class: "review-section__subject" }, review.subject)),
+    section.error ? createElement("div", { class: "review-section__error" }, section.error) : "",
+  );
 }
 
 function renderHunk(file: DiffFile, hunk: DiffHunk, state: DiffViewState, actions: DiffViewActions): HTMLElement {
@@ -362,4 +404,9 @@ function renderOrphanComments(comments: ReviewComment[], actions: DiffViewAction
       return element;
     }),
   );
+}
+
+/** A commit, or each end of a range (`base..tip`, `base...tip`), cut to 7 characters when it is a sha. */
+export function shortenCommitLabel(commit: string): string {
+  return commit.replace(/\b[0-9a-f]{8,40}\b/g, (sha) => sha.slice(0, 7));
 }

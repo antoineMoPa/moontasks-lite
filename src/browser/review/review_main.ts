@@ -1,9 +1,10 @@
-// The review page: /review?task=<id>[&review=<status>/<file>], or /review[?repo=<submodule>]
+// The review page: /review?task=<id>[&review=<status>/<file>] - a task named on no review file
+// shows every one of its reviews stacked, a section each - or /review[?repo=<submodule>]
 // for the local changes of the repo or a submodule, with no task (moon's "review" command and
 // its submodule reviews). Header, file list, diff and minimap, as moon's review window lays them out.
 
 import "./review.css";
-import type { CommentTarget, DiffFile, ReviewComment, ReviewPageData } from "../../board_types.js";
+import type { CommentTarget, DiffFile, ReviewComment, ReviewPageData, ReviewSection } from "../../board_types.js";
 import { api, type ReviewRef, requestShellAtRepo } from "../api_client.js";
 import { OPEN_FILE_EVENT, type OpenFileRequest } from "../files/file_opening.js";
 import { createElement, showError, showNote as showNotice } from "../dom_helpers.js";
@@ -13,7 +14,7 @@ import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
 import { installDesktopWindow } from "../desktop_window.js";
 import { paintReviewWorkspaceColor } from "../project/workspace_paint.js";
 import { runWhenPointerIsUp } from "../pointer_hold.js";
-import { describeTarget, fillHunkOfId, renderDiffView, setHunkFilledListener, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
+import { describeFileFoldKey, describeTarget, fillHunkOfId, renderDiffView, setHunkFilledListener, shortenCommitLabel, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
 import { installReviewFind } from "./review_find.js";
 
 // The review wears its window's workspace color, as everything in a moon window does.
@@ -35,7 +36,7 @@ let state: DiffViewState | null = null;
 let commitPanel: CommitPanel | null = null;
 const reviewFind = installReviewFind({
   diff,
-  readShownFiles: () => state?.data.diff.files.filter((file) => !file.binary && !state?.collapsedFiles.has(file.path)) ?? [],
+  readShownFiles: () => state?.data.diff.files.filter((file) => !file.binary && !state?.collapsedFiles.has(describeFileFoldKey(file))) ?? [],
   fillHunk: (hunkId) => fillHunkOfId(diff, hunkId),
 });
 setHunkFilledListener(() => reviewFind.refreshFindMarks());
@@ -92,10 +93,10 @@ const actions: DiffViewActions = {
   deleteComment(comment: ReviewComment) {
     api.deleteComment(reviewRef, comment.id).then(reloadReview, showError);
   },
-  toggleFile(path) {
+  toggleFile(foldKey) {
     if (!state) return;
-    if (state.collapsedFiles.has(path)) state.collapsedFiles.delete(path);
-    else state.collapsedFiles.add(path);
+    if (state.collapsedFiles.has(foldKey)) state.collapsedFiles.delete(foldKey);
+    else state.collapsedFiles.add(foldKey);
     renderReviewPage();
   },
   openFile(file) {
@@ -106,7 +107,8 @@ const actions: DiffViewActions = {
 /** The file in a tab of its own. A deleted file is not there to open. */
 function openReviewFile(file: DiffFile, data: ReviewPageData): void {
   if (file.status === "deleted") return showError(new Error(`${file.path} was deleted`));
-  const repo = data.diff.repoLabel.replace(/^\.\/?/, "").replace(/\/$/, "");
+  const repoLabel = file.section === undefined ? data.diff.repoLabel : data.sections?.[file.section]?.repoLabel ?? ".";
+  const repo = repoLabel.replace(/^\.\/?/, "").replace(/\/$/, "");
   const path = repo ? `${repo}/${file.path}` : file.path;
   // In a frame tab of the board: the board opens the file in a tab beside it.
   if (window.parent !== window) {
@@ -164,6 +166,7 @@ function renderReviewPage(): void {
 
 function renderHeader(current: DiffViewState): void {
   const { data } = current;
+  if (data.sections) return renderEveryReviewHeader(current, data.sections);
   const repoName = data.diff.repoPath.split("/").pop() ?? data.diff.repoLabel;
   document.title = `${data.review?.subject ?? data.task?.title ?? repoName} · review`;
   const held = data.comments.filter((comment) => !comment.resolved && comment.dispatch.state === "draft");
@@ -194,7 +197,30 @@ function renderHeader(current: DiffViewState): void {
   );
 }
 
+/** The header of a page of every review: the task, how many reviews, and the batch send. The
+ * commit button belongs to one review's page: here the reviews stand on several repos. */
+function renderEveryReviewHeader(current: DiffViewState, sections: ReviewSection[]): void {
+  const { data } = current;
+  const reviewCount = sections.reduce((sum, section) => sum + section.reviews.length, 0);
+  document.title = `${data.task?.title ?? "task"} · every review`;
+  const right = createElement("div", { class: "header__right" });
+  const held = data.comments.filter((comment) => !comment.resolved && comment.dispatch.state === "draft");
+  if (held.length) {
+    const batch = createElement("button", { class: "btn btn--batch" }, `send ${held.length} to ${describeTarget(current.target, data)}`);
+    batch.addEventListener("click", () =>
+      api.sendComments(reviewRef, held.map((comment) => comment.id), current.target).then(reloadReview, showError));
+    right.append(batch);
+  }
+  header.replaceChildren(
+    createElement("span", { class: "header__repo" }, `${reviewCount} reviews`),
+    createElement("span", { class: "header__sep" }, "·"),
+    createElement("span", { class: "header__review", title: data.task?.title ?? "" }, data.task?.title ?? ""),
+    right,
+  );
+}
+
 function renderSidebar(data: ReviewPageData): void {
+  if (data.sections) return renderEveryReviewSidebar(data, data.sections);
   const { files } = data.diff;
   const added = files.reduce((sum, file) => sum + file.additions, 0);
   const removed = files.reduce((sum, file) => sum + file.deletions, 0);
@@ -217,9 +243,39 @@ function renderSidebar(data: ReviewPageData): void {
     createElement("div", { class: "divider" }),
     createElement("div", { class: "section-head" }, createElement("span", {}, "commits")),
     createElement("div", { class: "commit-row is-active" },
-      createElement("div", { class: "commit-row__title" }, commit ? commit.slice(0, 7) : "local changes"),
+      createElement("div", { class: "commit-row__title" }, commit ? shortenCommitLabel(commit) : "local changes"),
       createElement("div", { class: "commit-row__sub" }, `${files.length} file${files.length === 1 ? "" : "s"}`)),
   );
+  sidebar.replaceChildren(...rows);
+}
+
+/** A page of every review: its files under the review they belong to, then a row per review
+ * that scrolls to its section. */
+function renderEveryReviewSidebar(data: ReviewPageData, sections: ReviewSection[]): void {
+  const { files } = data.diff;
+  const added = files.reduce((sum, file) => sum + file.additions, 0);
+  const removed = files.reduce((sum, file) => sum + file.deletions, 0);
+  const rows: Node[] = [
+    createElement("div", { class: "section-head" }, createElement("span", {}, "files"),
+      createElement("span", {}, createElement("span", { class: "count count--added" }, `+${added}`), createElement("span", { class: "count count--removed" }, `−${removed}`))),
+  ];
+  sections.forEach((section, sectionIndex) => {
+    rows.push(createElement("div", { class: "dir dir--review", title: section.reviews.map((review) => review.subject).join("\n") }, section.reviews[0]?.subject ?? section.repoLabel));
+    files.forEach((file, index) => {
+      if (file.section === sectionIndex) rows.push(renderFileRow(file, index, data));
+    });
+  });
+  rows.push(createElement("div", { class: "divider" }), createElement("div", { class: "section-head" }, createElement("span", {}, "reviews")));
+  sections.forEach((section, sectionIndex) => {
+    const count = files.filter((file) => file.section === sectionIndex).length;
+    const repoName = section.repoPath.split("/").filter(Boolean).pop() ?? section.repoLabel;
+    const row = createElement("div", { class: "commit-row", title: section.repoPath },
+      createElement("div", { class: "commit-row__title" }, section.reviews[0]?.subject ?? repoName),
+      createElement("div", { class: "commit-row__sub" },
+        `${repoName} · ${section.commit ? section.commit.slice(0, 7) : "local changes"} · ${section.error ? "unreadable" : `${count} file${count === 1 ? "" : "s"}`}`));
+    row.addEventListener("click", () => document.getElementById(`section-${sectionIndex}`)?.scrollIntoView({ block: "start" }));
+    rows.push(row);
+  });
   sidebar.replaceChildren(...rows);
 }
 
@@ -230,7 +286,7 @@ function renderFileRow(file: DiffFile, index: number, data: ReviewPageData): HTM
   const notes = comments.filter((comment) => hunkIds.has(comment.hunkId) && !comment.resolved).length;
   const row = createElement(
     "div",
-    { class: "file-row", title: `${data.diff.repoPath}/${file.path}${moved}\n⌘-click to open the file` },
+    { class: "file-row", title: `${file.section === undefined ? data.diff.repoPath : data.sections?.[file.section]?.repoPath}/${file.path}${moved}\n⌘-click to open the file` },
     renderFileDot(file),
     createElement("span", { class: "file-row__name" }, file.path.slice(file.path.lastIndexOf("/") + 1)),
     createElement(

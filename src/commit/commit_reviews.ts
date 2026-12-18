@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { findTasksRoot } from "../store/board_file.js";
+import { findTipOfCommit } from "../review/review_diff.js";
 import { listReviews, type StoredReview } from "../store/reviews.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
 import { runGit } from "./commit_state.js";
@@ -88,7 +89,7 @@ export function moveReviewsOnRemoteToPushed(boardRepo: string, repoPath: string)
     if (resolve(boardRepo, review.repo ?? ".") !== resolve(repoPath)) continue;
     let remotes = "";
     try {
-      remotes = runGit(repoPath, ["branch", "-r", "--contains", review.commit]).trim();
+      remotes = runGit(repoPath, ["branch", "-r", "--contains", findTipOfCommit(review.commit)]).trim();
     } catch {
       continue;
     }

@@ -105,12 +105,16 @@ repo: repos/x        # from the board's repo; \`.\` for the board's own
 branch: my-branch    # optional
 pr: 412              # optional
 order: 1             # optional: its place among your task's reviews
-commit: <sha>        # optional: review a commit instead of the working tree (short or full)
+commit: <sha>        # optional: review a commit instead of the working tree (short or full),
+                     # or a range: base..tip, base...tip (from their merge base), origin/main...my-branch
 ---
 feat(x): commit subject
 
 Optional paragraph.
 \`\`\`
+
+A pull request of several commits needs one request: name its range in \`commit:\`, and the
+page shows the whole diff.
 
 The body is the commit message the person will use; for a commit already made, copy its
 message. The folder is the status: \`requested/\`, \`committed/\`, \`pushed/\`. The review shows on

@@ -266,6 +266,8 @@ export interface DiffFile {
   /** A move: where the file came from, or, on the deleted side, where it went. */
   movedFrom?: string;
   movedTo?: string;
+  /** On a page of every review of a task: the index of the review section it belongs to. */
+  section?: number;
 }
 
 export interface ReviewDiff {
@@ -307,10 +309,22 @@ export interface SubmoduleView {
   unpushedCommits: number;
 }
 
+/** One change on a page of every review of a task: the review files that show it, and where it is. */
+export interface ReviewSection {
+  reviews: ReviewView[];
+  repoLabel: string;
+  repoPath: string;
+  commit: string | null;
+  /** Why its diff could not be read: a commit gone, a worktree removed. */
+  error?: string;
+}
+
 export interface ReviewPageData {
   task: { id: string; title: string } | null;
   review: ReviewView | null;
   diff: ReviewDiff;
+  /** Set when the page shows every review of the task at once; `diff` then holds all their files. */
+  sections?: ReviewSection[];
   comments: ReviewComment[];
   runningAgents: Array<{ terminalId: string; name: string }>;
 }

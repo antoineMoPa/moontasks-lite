@@ -7,6 +7,8 @@ import { findTasksRoot, UserError } from "./board_file.js";
 
 export interface StoredReview extends ReviewView {
   task: string;
+  /** Its place among its task's reviews (`order:`), when it names one. */
+  order?: number;
   /** The commit message the person will use: everything after the front matter. */
   body: string;
 }
@@ -31,6 +33,7 @@ export function listReviews(repoPath: string): StoredReview[] {
         ...(parsed.fields.branch ? { branch: parsed.fields.branch } : {}),
         ...(parsed.fields.pr ? { pr: parsed.fields.pr } : {}),
         ...(parsed.fields.commit ? { commit: parsed.fields.commit } : {}),
+        ...(Number.isFinite(Number(parsed.fields.order)) && parsed.fields.order ? { order: Number(parsed.fields.order) } : {}),
         body: parsed.body,
       });
     }

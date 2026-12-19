@@ -263,6 +263,8 @@ export interface DiffFile {
   deletions: number;
   binary: boolean;
   hunks: DiffHunk[];
+  /** Changes when the file's content does: git's blob ids, or a new file's mtime and size. */
+  version?: string;
   /** A move: where the file came from, or, on the deleted side, where it went. */
   movedFrom?: string;
   movedTo?: string;

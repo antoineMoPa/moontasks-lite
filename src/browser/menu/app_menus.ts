@@ -5,7 +5,7 @@ import { PROJECT_COMMANDS } from "../../board_types.js";
 import { requestShellAtRepo } from "../api_client.js";
 import { openPaletteInMode } from "../command_palette.js";
 import { openProjectSettings } from "../project/project_pane.js";
-import { openSwitchProjectScreen } from "../project/project_switch.js";
+import { openProjectScreen, openSwitchProjectScreen } from "../project/project_switch.js";
 import { buildRecentProjectEntries, refreshRecentProjects } from "../project/project_recent_windows.js";
 import { restartBoardServer } from "../server_restart.js";
 import { isInDesktopWindow, openNewBoardWindow } from "../desktop_window.js";
@@ -48,9 +48,10 @@ function buildProjectEntries(): MenuEntry[] {
   }));
   if (!targets.length) targets.push({ kind: "note", label: project.fileProblem ? ".moontasks.json does not read" : "no targets yet" });
   // classic's order: Switch Project…, a line, the targets, a line, Project Settings…. Lite adds
-  // Open in New Window under Switch Project….
+  // Open Project… (any folder, in another window) and Open in New Window (the recent ones).
   return [
     { kind: "item", label: "Switch Project…", run: openSwitchProjectScreen },
+    { kind: "item", label: "Open Project…", run: openProjectScreen },
     { kind: "submenu", label: "Open in New Window", entries: buildRecentProjectEntries },
     { kind: "separator" },
     ...targets,

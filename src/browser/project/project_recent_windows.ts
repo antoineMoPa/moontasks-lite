@@ -4,9 +4,10 @@
 
 import type { RecentProject } from "../../board_types.js";
 import type { MenuEntry } from "../menu/menu_bar.js";
-import { isInDesktopWindow, openNewBoardWindow } from "../desktop_window.js";
+import { openNewBoardWindow } from "../desktop_window.js";
 import { showError, showNote } from "../dom_helpers.js";
-import { elidePath, requestSwitchJson } from "./project_switch.js";
+import { openFolderInNewWindow } from "./project_new_window.js";
+import { elidePath, requestSwitchJson } from "./project_switch_requests.js";
 
 /** Shorter than the launch screen's: it sits beside the name in a menu row. */
 const PARENT_CHARS = 32;
@@ -36,19 +37,6 @@ export function buildRecentProjectEntries(): MenuEntry[] {
 
 async function openProjectInNewWindow(project: RecentProject): Promise<void> {
   if (project.current) return openNewBoardWindow();
-  // A browser opens the tab now, while the click still allows popups, and fills it in later.
-  const tab = isInDesktopWindow() ? null : window.open("about:blank", "_blank");
   showNote(`opening ${project.name} in a new window…`);
-  try {
-    const answer = await requestSwitchJson<{ url: string | null; same?: boolean }>("POST", "/api/projects/open-window", { path: project.path, desktop: isInDesktopWindow() });
-    if (answer.same) {
-      tab?.close();
-      return openNewBoardWindow();
-    }
-    if (answer.url && tab) tab.location.href = answer.url;
-    else tab?.close();
-  } catch (failure) {
-    tab?.close();
-    showError(failure);
-  }
+  await openFolderInNewWindow(project.path, false).catch(showError);
 }

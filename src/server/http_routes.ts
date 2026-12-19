@@ -35,6 +35,7 @@ import { dismissReviewFile } from "../store/reviews.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
 import { describeTokenCookieName, isRequestAuthorized } from "./access_token.js";
 import { answerFileRequest } from "./file_routes.js";
+import { answerReviewPictureRequest } from "./review_picture_route.js";
 import { buildReviewRoutes, type ApiHandler, type JsonBody } from "./review_routes.js";
 import { buildCommitRoutes } from "./commit_routes.js";
 import { buildPaletteRoutes } from "./palette_routes.js";
@@ -119,6 +120,7 @@ async function answerApiRequest(
 ): Promise<void> {
   if (!isRequestAuthorized(request, context.token, context.port)) return sendJson(response, 403, { error: "not authorized" });
   if (answerFileRequest(context.repoPath, request, response, url)) return;
+  if (answerReviewPictureRequest(context.repoPath, request, response, url)) return;
   if (answerWebPaneRequest(context, request, response, url)) return;
   if (answerDesktopRequest(context, request, response, url)) return;
   const fileMatch = /^\/api\/tasks\/([^/]+)\/file$/.exec(url.pathname);

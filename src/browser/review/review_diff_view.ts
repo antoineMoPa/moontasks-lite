@@ -5,6 +5,7 @@
 import type { CommentTarget, DiffFile, DiffHunk, ReviewComment, ReviewPageData, ReviewSection } from "../../board_types.js";
 import { createElement } from "../dom_helpers.js";
 import { captureCodeTextSelection, hasSelectedText, restoreCodeTextSelection } from "./code_text_selection.js";
+import { isPictureFile, renderPictureCard, startPictureRedraw } from "./review_pictures.js";
 import { highlightCodeLine } from "./syntax_tokens.js";
 import { findChangedWordsOfHunk, markChangedWords } from "./word_diff.js";
 
@@ -97,6 +98,7 @@ export function renderDiffView(container: HTMLElement, state: DiffViewState, act
   const { sections } = state.data;
   const selectedText = captureCodeTextSelection(container);
   minimapCards = [];
+  startPictureRedraw();
   watchLazyHunks(container);
   const label = sections
     ? createElement("div", { class: "diff__label" }, "reviews", createElement("b", {}, String(sections.length)), "files", createElement("b", {}, String(files.length)))
@@ -149,9 +151,12 @@ function renderFileBlock(file: DiffFile, index: number, state: DiffViewState, ac
   );
   const block = createElement("section", { class: `file-block${file.binary ? " is-binary" : ""}`, id: `file-${index}` }, title);
   if (collapsed) return block;
-  if (file.binary) {
+  if (isPictureFile(file)) {
+    const card = renderPictureCard(file, state.data);
+    minimapCards.push({ element: card, lines: [] });
+    block.append(card);
+  } else if (file.binary) {
     block.append(createElement("div", { class: "hunk", "data-card": "" }, "Binary or large file - not shown."));
-    return block;
   }
   for (const hunk of file.hunks) block.append(renderHunk(file, hunk, state, actions));
   return block;

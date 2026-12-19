@@ -37,7 +37,7 @@ export function findTipOfCommit(commit: string): string {
 }
 
 /** A `commit:` value git reads as a revision, never as an option. */
-function checkCommitRevision(commit: string): string {
+export function checkCommitRevision(commit: string): string {
   const trimmed = commit.trim();
   if (!/^[\w./~^@{}-]+$/.test(trimmed) || trimmed.startsWith("-") || /\.\.\.?-/.test(trimmed))
     throw new UserError(`the review's commit is not a commit or a range: ${commit}`);
@@ -46,8 +46,9 @@ function checkCommitRevision(commit: string): string {
 
 export function readReviewDiff(boardRepo: string, review: ReviewSource | null): ReviewDiff {
   const repoPath = findReviewRepoPath(boardRepo, review);
+  // quotepath off: a name with an accent, or macOS's narrow space in a screenshot's, comes as it is.
   const git = (args: string[]) =>
-    execFileSync("git", ["-C", repoPath, ...args], { encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
+    execFileSync("git", ["-C", repoPath, "-c", "core.quotepath=false", ...args], { encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
   const commit = review?.commit ?? null;
   let files: DiffFile[];
   if (commit) {
@@ -109,7 +110,8 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
       else if (line.startsWith("rename to ")) {
         file.status = "renamed";
         file.path = line.slice("rename to ".length);
-      } else if (line.startsWith("Binary files")) file.binary = true;
+      } else if (line.startsWith("index ")) file.version = line.slice("index ".length).split(" ")[0]!;
+      else if (line.startsWith("Binary files")) file.binary = true;
     }
     const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
     if (header) {
@@ -155,8 +157,10 @@ function pairMovedFiles(files: DiffFile[]): void {
 function describeNewFile(repoPath: string, path: string): DiffFile | null {
   const full = join(repoPath, path);
   if (!existsSync(full) || !statSync(full).isFile()) return null;
-  const file: DiffFile = { path, status: "added", additions: 0, deletions: 0, binary: false, hunks: [] };
-  if (statSync(full).size > NEW_FILE_LIMIT_BYTES) {
+  const stats = statSync(full);
+  const version = `${Math.floor(stats.mtimeMs)}:${stats.size}`;
+  const file: DiffFile = { path, status: "added", additions: 0, deletions: 0, binary: false, hunks: [], version };
+  if (stats.size > NEW_FILE_LIMIT_BYTES) {
     file.binary = true;
     return file;
   }

@@ -132,16 +132,20 @@ export function readFileForTab(repoPath: string, path: string, since: string | n
 
 function sendPictureBytes(repoPath: string, path: string, response: ServerResponse): void {
   const absolute = resolveRepoFileForReading(repoPath, path);
-  const type = PICTURE_CONTENT_TYPES[readExtension(absolute)];
-  if (!type || isEncryptedName(absolute)) throw new UserError("only pictures are served raw");
+  if (!isPictureName(absolute) || isEncryptedName(absolute)) throw new UserError("only pictures are served raw");
+  sendPicture(response, absolute, readFileSync(absolute));
+}
+
+/** Answer with a picture's bytes, its type told by its name. */
+export function sendPicture(response: ServerResponse, name: string, bytes: Buffer): void {
   response.writeHead(200, {
-    "content-type": type,
+    "content-type": PICTURE_CONTENT_TYPES[readExtension(name)] ?? "application/octet-stream",
     // An SVG opened on its own runs in an opaque origin: its scripts cannot reach this API.
     "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   });
-  response.end(readFileSync(absolute));
+  response.end(bytes);
 }
 
 /** moon's refuse_encrypted_name: a plain write would leave the secret on disk in the clear. */

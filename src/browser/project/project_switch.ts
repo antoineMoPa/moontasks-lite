@@ -3,9 +3,12 @@
 // projects under them. Lite's page has no folder picker, so the folder is typed, as on a remote
 // moon's launch screen, with Tab completing it. The board stays under the screen: Esc goes back.
 // Picking a project sends the window to that repo's board (see src/project/project_switch.ts).
+// Project › Open Project… is the same screen, but the project opens in another window.
 
 import type { RecentProject } from "../../board_types.js";
 import { createElement, showNote } from "../dom_helpers.js";
+import { openFolderInNewWindow } from "./project_new_window.js";
+import { elidePath, requestSwitchJson } from "./project_switch_requests.js";
 import "./project_switch.css";
 
 /** moon's elide_path at 52 characters, under each recent project's name. */
@@ -15,30 +18,6 @@ const SUGGEST_PAUSE_MS = 120;
 interface SwitchAnswer {
   url: string | null;
   openedWindow?: boolean;
-}
-
-/** What a server from before Switch Project… answers: the page is newer than the server. */
-const OLD_SERVER_ERROR = "no such route";
-
-export async function requestSwitchJson<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? null : JSON.stringify(body),
-  });
-  const value = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (value.error === OLD_SERVER_ERROR) throw new Error("this board's server started before moontasks-lite was updated: run `moontasks-lite restart` in a shell in this repo, then switch");
-  if (!response.ok) throw new Error(value.error ?? `${method} ${path} failed (${response.status})`);
-  return value;
-}
-
-/** moon's widgets::elide_path: the start and the last two thirds, an ellipsis between. */
-export function elidePath(path: string, maxChars: number): string {
-  const chars = [...path];
-  if (chars.length <= maxChars) return path;
-  const keepEnd = Math.floor((maxChars * 2) / 3);
-  const keepStart = Math.max(0, maxChars - keepEnd - 1);
-  return `${chars.slice(0, keepStart).join("")}…${chars.slice(chars.length - keepEnd).join("")}`;
 }
 
 /** The longest start every suggestion shares: what Tab can fill in without choosing. */
@@ -88,11 +67,20 @@ function showOpeningScreen(screen: HTMLElement, path: string): void {
   ));
 }
 
+/** Where the project picked goes: this window, or another one while this board stays. */
+type ProjectDestination = "this_window" | "new_window";
+
 export function openSwitchProjectScreen(): void {
-  if (openScreen) {
-    openScreen.querySelector<HTMLInputElement>(".switch-path")?.focus();
-    return;
-  }
+  showProjectScreen("this_window");
+}
+
+export function openProjectScreen(): void {
+  showProjectScreen("new_window");
+}
+
+function showProjectScreen(destination: ProjectDestination): void {
+  // The other item picked while one shows: the screen starts again for it.
+  closeSwitchProjectScreen();
   const screen = createElement("div", { class: "switch-screen", tabindex: "-1" });
   const column = createElement("div", { class: "switch-column" });
   const input = createElement("input", { class: "switch-path", placeholder: "~/prog/project", autocomplete: "off", spellcheck: "false", list: "switch-folders" });
@@ -114,6 +102,12 @@ export function openSwitchProjectScreen(): void {
     if (!path.trim()) return showError(create ? "type where the new project goes" : "type the path of a folder");
     showOpeningScreen(screen, path);
     try {
+      if (destination === "new_window") {
+        await openFolderInNewWindow(path, create);
+        // Esc, then the screen opened again meanwhile: that one is not this one's to close.
+        if (openScreen === screen) closeSwitchProjectScreen();
+        return;
+      }
       const answer = await requestSwitchJson<SwitchAnswer>("POST", "/api/projects/switch", { path, create });
       if (answer.url) window.location.href = answer.url;
       else closeSwitchProjectScreen();
@@ -130,7 +124,9 @@ export function openSwitchProjectScreen(): void {
     showError("");
     try {
       const { path } = await requestSwitchJson<{ path: string | null }>("POST", "/api/projects/pick", { purpose, from: readPickerStart(input.value) });
-      if (path) await goToProject(path, purpose === "new");
+      if (!path) return;
+      input.value = path;
+      await goToProject(path, purpose === "new");
     } catch (failure) {
       showError(failure instanceof Error ? failure.message : String(failure));
     }
@@ -189,7 +185,7 @@ export function openSwitchProjectScreen(): void {
   column.append(
     createLogoBlock(),
     createElement("div", { class: "switch-muted" }, "connected to local"),
-    createElement("div", { class: "switch-ask switch-muted" }, "Which folder to open the board of:"),
+    createElement("div", { class: "switch-ask switch-muted" }, destination === "new_window" ? "Which folder to open in a new window:" : "Which folder to open the board of:"),
     input,
     folders,
     error,

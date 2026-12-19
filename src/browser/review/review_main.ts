@@ -15,6 +15,7 @@ import { installDesktopWindow } from "../desktop_window.js";
 import { paintReviewWorkspaceColor } from "../project/workspace_paint.js";
 import { runWhenPointerIsUp } from "../pointer_hold.js";
 import { describeFileFoldKey, describeTarget, fillHunkOfId, renderDiffView, setHunkFilledListener, shortenCommitLabel, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
+import { setPictureResizedListener } from "./review_pictures.js";
 import { installReviewFind } from "./review_find.js";
 
 // The review wears its window's workspace color, as everything in a moon window does.
@@ -40,6 +41,7 @@ const reviewFind = installReviewFind({
   fillHunk: (hunkId) => fillHunkOfId(diff, hunkId),
 });
 setHunkFilledListener(() => reviewFind.refreshFindMarks());
+setPictureResizedListener(() => requestAnimationFrame(() => drawReviewMinimap(diff, minimap, minimapLayer, minimapSlider)));
 
 const actions: DiffViewActions = {
   selectLines(selection: LineSelection | null, openComposer: boolean) {

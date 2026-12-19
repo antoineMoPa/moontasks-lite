@@ -8,6 +8,7 @@ import { openSocket } from "./api_client.js";
 import { createElement } from "./dom_helpers.js";
 import { installShellEditingChords } from "./terminal_chords.js";
 import { silenceCopyKeyWithoutSelection } from "./terminal_copy_key.js";
+import { installImagePaste } from "./terminal_image_paste.js";
 import { installTerminalLinks } from "./terminal_links.js";
 import { installMiddleClickPaste } from "./terminal_primary_paste.js";
 import { installWheelPace } from "./terminal_wheel_pace.js";
@@ -81,10 +82,12 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
     terminal = created;
     const stopSelectionClearing = clearSelectionOnEscapeOrClick(created);
     const stopLinks = installTerminalLinks(element, created, openTerminalLink);
-    const stopChords = installShellEditingChords(created, (data) => {
+    const sendTypedInput = (data: string) => {
       scrollTerminalToBottom(created.element);
       send({ type: "input", data });
-    });
+    };
+    const stopChords = installShellEditingChords(created, sendTypedInput);
+    const stopImagePaste = installImagePaste(created, sendTypedInput);
     const stopMiddleClickPaste = installMiddleClickPaste(created);
     const stopWheelPace = installWheelPace(created);
     const stopSilencingCopyKey = silenceCopyKeyWithoutSelection(created);
@@ -92,6 +95,7 @@ export function createTerminalTab(terminalId: string, onExit: (exitCode: number)
       stopSelectionClearing();
       stopLinks();
       stopChords();
+      stopImagePaste();
       stopMiddleClickPaste();
       stopWheelPace();
       stopSilencingCopyKey();

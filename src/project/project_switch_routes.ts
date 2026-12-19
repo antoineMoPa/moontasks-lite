@@ -32,13 +32,15 @@ export interface NewWindowAnswer {
 }
 
 /**
- * Project › Open in New Window: the board of `path` in another window, this one staying. A desktop
- * page asks the server serving that repo to open the window, so it lives with that server.
+ * Project › Open Project… and Open in New Window: the board of `path` (made first with `create`)
+ * in another window, this one staying. A desktop page asks the server serving that repo to open
+ * the window, so it lives with that server.
  */
 async function openRepoInNewWindow(repoPath: string, body: Record<string, unknown>): Promise<NewWindowAnswer> {
   if (typeof body.path !== "string") throw new UserError("path must be a string");
   const folder = resolveTypedFolder(body.path);
-  checkOpenableFolder(folder);
+  if (body.create === true) createProjectFolder(folder);
+  else checkOpenableFolder(folder);
   if (isSameRepo(folder, repoPath)) return { url: null, same: true };
   const reached = await findBoardUrlOfRepo(folder);
   if (!("url" in reached)) return { url: null };

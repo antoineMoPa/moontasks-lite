@@ -302,21 +302,24 @@ const MIN_COLUMN_WIDTH_PX = 320;
 const NEW_SHELL_SHARE = 0.35;
 
 /** moon's "+": a shell at the repo root, in a 35% right column while the workspace is one
- * frame wide enough for both halves (workspace.rs:218), else another tab of that frame. */
+ * frame wide enough for both halves (workspace.rs:218), else another tab of that frame. Closing it ends the shell. */
 function openRepoShellTab(frame: Id, repo = "."): void {
   api.startRepoShell(repo).then(({ terminalId }) => {
     const key = `shell:${terminalId}`;
-    const terminal = createTerminalTab(terminalId, () => undefined);
+    let exited = false;
+    const terminal = createTerminalTab(terminalId, () => (exited = true));
     repoShellCount += 1;
     const payload: FramePane = {
       title: repo === "." ? `Shell - ${repoShellCount}` : `Shell - ${repo}`,
       element: terminal.element,
       closable: true,
-      hover: `a shell at ${repo === "." ? "the repo root" : repo} (closing the tab keeps it running)`,
+      hover: `a shell at ${repo === "." ? "the repo root" : repo} (closing the tab ends it, and what runs in it)`,
       setPaneVisible: (visible) => terminal.setTerminalVisible(visible),
       onPaneClosed: () => {
         terminal.disposeTerminal();
         forgetTab(key);
+        // On no card, so nothing could bring it back. One that already exited is gone from the server.
+        if (!exited) api.stopTerminal(terminalId).catch(showError);
       },
     };
     const width = workspace.getBoundingClientRect().width;

@@ -268,6 +268,14 @@ code { font-family: var(--font-code); }
 .commit-panel__file-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .commit-panel__file .dot { position: static; flex: 0 0 6px; margin-top: 0; }
 
+/* ===== a file's right-click menu (review/sidebar.rs). Wide enough for the discard question, so
+   no row wraps and the menu does not grow under the pointer ===== */
+.file-menu { position: fixed; top: 0; left: 0; z-index: 40; min-width: 200px; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+.file-menu .menu__item { width: 100%; border: 0; background: none; text-align: left; }
+.file-menu .menu__item:hover, .file-menu .menu__item:focus-visible { background: var(--control-active-bg); outline: none; }
+.file-menu .menu__item--warn { color: var(--warn); }
+.file-menu__rule { height: 1px; margin: 4px 0; background: var(--line); }
+
 /* ===== find bar (⌘F) ===== */
 .review-find { position: absolute; top: 36px; right: calc(var(--minimap-w) + 14px); z-index: 30; display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px #0008; }
 .review-find.hidden { display: none; }

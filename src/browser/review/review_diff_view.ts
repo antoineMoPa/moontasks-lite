@@ -37,6 +37,8 @@ export interface DiffViewActions {
   toggleFile(foldKey: string): void;
   /** Open the file itself in a tab, as ⌘-click on its name does in moon. */
   openFile(file: DiffFile): void;
+  /** moon's file menu, at the pointer. */
+  showFileMenu(event: MouseEvent, file: DiffFile): void;
 }
 
 /** The rows of a hunk, as the minimap folds them: which kind and how long, no DOM read. */
@@ -149,6 +151,10 @@ function renderFileBlock(file: DiffFile, index: number, state: DiffViewState, ac
     file.status === "added" && !file.movedFrom ? createElement("span", { class: "count count--added" }, "new") : "",
     file.status === "deleted" && !file.movedTo ? createElement("span", { class: "count count--removed" }, "deleted") : "",
   );
+  title.addEventListener("contextmenu", (event) => {
+    // Part of the path selected: the system's own menu copies it.
+    if (!hasSelectedText()) actions.showFileMenu(event, file);
+  });
   const block = createElement("section", { class: `file-block${file.binary ? " is-binary" : ""}`, id: `file-${index}` }, title);
   if (collapsed) return block;
   if (isPictureFile(file)) {

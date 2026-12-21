@@ -16,6 +16,7 @@ import { paintReviewWorkspaceColor } from "../project/workspace_paint.js";
 import { runWhenPointerIsUp } from "../pointer_hold.js";
 import { describeFileFoldKey, describeTarget, fillHunkOfId, renderDiffView, setHunkFilledListener, shortenCommitLabel, type DiffViewActions, type DiffViewState, type LineSelection } from "./review_diff_view.js";
 import { setPictureResizedListener } from "./review_pictures.js";
+import { isFileMenuOpen, showFileMenu } from "./review_file_menu.js";
 import { installReviewFind } from "./review_find.js";
 
 // The review wears its window's workspace color, as everything in a moon window does.
@@ -104,7 +105,24 @@ const actions: DiffViewActions = {
   openFile(file) {
     if (state) openReviewFile(file, state.data);
   },
+  showFileMenu: showMenuOfFile,
 };
+
+function showMenuOfFile(event: MouseEvent, file: DiffFile): void {
+  if (!state) return;
+  const { data } = state;
+  showFileMenu(event, file, describeFullPath(file, data), {
+    openFile: () => openReviewFile(file, data),
+    setFileStage,
+    discardFile,
+  });
+}
+
+/** Where the file is on disk, in its review's repo. */
+function describeFullPath(file: DiffFile, data: ReviewPageData): string {
+  const repoPath = file.section === undefined ? data.diff.repoPath : data.sections?.[file.section]?.repoPath ?? data.diff.repoPath;
+  return `${repoPath}/${file.path}`;
+}
 
 /** The file in a tab of its own. A deleted file is not there to open. */
 function openReviewFile(file: DiffFile, data: ReviewPageData): void {
@@ -288,7 +306,7 @@ function renderFileRow(file: DiffFile, index: number, data: ReviewPageData): HTM
   const notes = comments.filter((comment) => hunkIds.has(comment.hunkId) && !comment.resolved).length;
   const row = createElement(
     "div",
-    { class: "file-row", title: `${file.section === undefined ? data.diff.repoPath : data.sections?.[file.section]?.repoPath}/${file.path}${moved}\n⌘-click to open the file` },
+    { class: "file-row", title: `${describeFullPath(file, data)}${moved}\n⌘-click to open the file` },
     renderFileDot(file),
     createElement("span", { class: "file-row__name" }, file.path.slice(file.path.lastIndexOf("/") + 1)),
     createElement(
@@ -299,7 +317,9 @@ function renderFileRow(file: DiffFile, index: number, data: ReviewPageData): HTM
       notes ? createElement("span", { class: "file-row__staged" }, `${notes} note${notes === 1 ? "" : "s"}`) : "",
     ),
   );
+  row.addEventListener("contextmenu", (event) => showMenuOfFile(event, file));
   row.addEventListener("click", (event) => {
+    if (isFileMenuOpen()) return;
     if (event.metaKey || event.ctrlKey) openReviewFile(file, data);
     else document.getElementById(`file-${index}`)?.scrollIntoView({ block: "start" });
   });
@@ -317,19 +337,27 @@ function renderFileDot(file: DiffFile): HTMLElement {
   const dot = createElement("span", { class: `dot dot--clickable dot--${file.stage}`, title: hint });
   dot.addEventListener("click", (event) => {
     event.stopPropagation();
-    toggleFileStage(file);
+    if (!isFileMenuOpen()) setFileStage(file, file.stage !== "staged");
   });
   return dot;
 }
 
-/** moon's rule: staged goes back to unstaged; unstaged or half-staged is staged whole. The dot
- * wears the answer from the click on, until the reloaded diff says what git did. */
-function toggleFileStage(file: DiffFile): void {
-  const stage = file.stage !== "staged";
+/** The dot wears the answer from the click on, until the reloaded diff says what git did. moon's
+ * rule for a click on it: staged goes back to unstaged; unstaged or half-staged is staged whole. */
+function setFileStage(file: DiffFile, stage: boolean): void {
   const paths = file.status === "renamed" && file.movedFrom ? [file.path, file.movedFrom] : [file.path];
   file.stage = stage ? "staged" : "unstaged";
   renderReviewPage();
   api.setFileStaging(reviewRef, paths, stage)
+    .catch(showError)
+    .finally(() => {
+      void reloadReview();
+      commitPanel?.refreshCommitPanel();
+    });
+}
+
+function discardFile(file: DiffFile): void {
+  api.discardFile(reviewRef, file.path, file.version ?? null)
     .catch(showError)
     .finally(() => {
       void reloadReview();

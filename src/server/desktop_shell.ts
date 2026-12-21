@@ -88,6 +88,12 @@ export interface BoardWindowOptions {
 }
 
 const openWindows = new Set<ChildProcess>();
+let onLastWindowClosed: () => void = () => {};
+
+/** What happens once every window this server opened has closed: the server quits. */
+export function setLastWindowClosedHandler(handler: () => void): void {
+  onLastWindowClosed = handler;
+}
 
 /** Open the board in a window when there is a binary, else in the browser. Returns the window process. */
 export async function openBoardWindow(url: string, options: BoardWindowOptions): Promise<ChildProcess | null> {
@@ -98,6 +104,7 @@ export async function openBoardWindow(url: string, options: BoardWindowOptions):
     shell.on("exit", (code) => {
       openWindows.delete(shell);
       options.onShellExit(code);
+      if (!openWindows.size) onLastWindowClosed();
     });
   } else await open(url).catch(() => undefined);
   return shell;

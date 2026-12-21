@@ -87,6 +87,8 @@ export const api = {
   readCommitPanel: (ref: ReviewRef) => requestJson<CommitPanelData>("GET", `/api/commit?${describeReviewQuery(ref)}`),
   stageEveryChange: (ref: ReviewRef) => requestJson("POST", "/api/commit/stage-all", ref),
   setFileStaging: (ref: ReviewRef, paths: string[], stage: boolean) => requestJson("POST", "/api/commit/stage-file", { ...ref, paths, stage }),
+  /** `version` is the one the page shows: the server leaves a file written since alone. */
+  discardFile: (ref: ReviewRef, path: string, version: string | null) => requestJson("POST", "/api/commit/discard-file", { ...ref, path, version }),
   startCommitRun: (ref: ReviewRef, kind: CommitRunKind, message: string | null, pushesFirst: boolean) =>
     requestJson<CommitRunView>("POST", "/api/commit/runs", { ...ref, kind, message, pushesFirst }),
   readCommitRun: (runId: string) => requestJson<CommitRunView>("GET", `/api/commit/runs/${encodeURIComponent(runId)}`),

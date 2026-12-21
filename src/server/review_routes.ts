@@ -127,7 +127,7 @@ function readEveryReviewDiffOfTask(repoPath: string, taskId: string, reviewKey: 
   return reviews.length > 1 ? readEveryReviewDiff(repoPath, reviews) : null;
 }
 
-function readEveryReviewDiffOfBody(repoPath: string, body: JsonBody): EveryReviewDiff | null {
+export function readEveryReviewDiffOfBody(repoPath: string, body: JsonBody): EveryReviewDiff | null {
   const taskId = typeof body.task === "string" && body.task ? body.task : null;
   return taskId ? readEveryReviewDiffOfTask(repoPath, taskId, typeof body.review === "string" && body.review ? body.review : null) : null;
 }

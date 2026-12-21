@@ -55,6 +55,10 @@ Board sync:
 
 Agent runs:
 
+- Closing a server's last desktop window stops the server, with its agents and shells. Closing a
+  `+` shell's tab ends that shell; a card's runs go on when their tab closes.
+- Ending a run or a shell (`process_tree.ts`) hangs up all it started, in other process groups and
+  sessions too, then kills what is left after 3 s. A detached board server is spared.
 - Agents start each run in a login shell (`exec "$0" "$@"`), so the agent gets the person's PATH.
 - Each run is a `resources` entry with moon's field names, including `terminal_owner` (this
   server's pid) and Claude's `agent_session_id`.

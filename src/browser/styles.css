@@ -84,7 +84,8 @@ a { color: var(--accent); }
 .card-run.resumable:hover { color: var(--text); }
 .card-run.running_here:hover .card-run-name, .card-run.resumable:hover .card-run-name { text-decoration: underline; }
 .card-run-resume { flex: none; font-size: 12px; color: var(--accent); }
-.card-run-resume:hover { text-decoration: underline; }
+.card-run-stop { flex: none; font-size: 12px; color: var(--dim); }
+.card-run-stop:hover, .card-run-resume:hover { text-decoration: underline; }
 .card-reviews { display: flex; flex-direction: column; gap: 1px; }
 .card-reviews-summary { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); text-decoration: none; align-self: flex-start; }
 .card-reviews-summary.done { color: var(--dim); }

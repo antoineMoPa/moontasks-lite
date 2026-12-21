@@ -1,5 +1,5 @@
 // A task's runs as moon lists them, on a card and, side by side, on the board strip: dot, name,
-// hook mark, [resume] for an ended agent or one another moon holds, and the × that closes it (moon's resources.rs).
+// hook mark, [stop] for a going agent, [resume] for an ended agent or one another moon holds, and the × that closes it (moon's resources.rs).
 
 import type { RunView } from "../board_types.js";
 import { api } from "./api_client.js";
@@ -41,7 +41,19 @@ export function renderTaskRunRow(task: TaskRef, run: RunView, actions: BoardActi
       void resume(readRunTabPlace(event));
     });
   }
-  return createElement("div", { class: "card-row" }, row, resumeButton, renderRunCloseMark(task, run, actions));
+  return createElement("div", { class: "card-row" }, row, renderRunStopButton(run, actions), resumeButton, renderRunCloseMark(task, run, actions));
+}
+
+/** moon's stop on a going agent: it ends, and its row stays to resume it. A shell has nothing to keep: only its ×. */
+function renderRunStopButton(run: RunView, actions: BoardActions): HTMLElement | null {
+  const { terminalId } = run;
+  if (run.kind !== "agent" || run.state !== "running_here" || !terminalId) return null;
+  const stop = createElement("button", { class: "card-run-stop", title: "End this agent, keeping the run to come back to" }, "[stop]");
+  stop.addEventListener("click", (event) => {
+    event.stopPropagation();
+    api.stopTerminal(terminalId).then(actions.refreshBoard, showError);
+  });
+  return stop;
 }
 
 /** What a click on a run's row does: open it, resume it, or take it over from another moon. */

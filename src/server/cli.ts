@@ -14,7 +14,7 @@ import { ensureTasksRoot, findTasksRoot, readBoardConfig } from "../store/board_
 import { createTaskFolder, listCardTasks, sortColumnTasks } from "../store/task_folders.js";
 import { watchBoardFolder } from "../watcher/board_watcher.js";
 import { createAccessToken } from "./access_token.js";
-import { closeAllBoardWindows, openBoardWindow } from "./desktop_shell.js";
+import { closeAllBoardWindows, openBoardWindow, setLastWindowClosedHandler } from "./desktop_shell.js";
 import { handleHttpRequest } from "./http_routes.js";
 import { answerInstanceAsk } from "../wire/instance_asks.js";
 import { askMoonProcess, findLiteServersOfRepo, listenOnOwnSocket, WINDOW_ENV } from "../wire/instance_socket.js";
@@ -205,22 +205,29 @@ async function serveBoard(repoPath: string, options: CliOptions): Promise<void> 
   const shell = options.open
     ? await openBoardWindow(url, {
       forceBrowser: options.browser,
-      // Agents run in this server, so quitting the window keeps it serving.
-      onShellExit: () => process.stdout.write(`moontasks-lite: window closed; the board still serves at\n  ${url}\n  (ctrl+c stops it)\n`),
+      onShellExit: () => undefined,
     })
     : null;
   if (shell) process.stdout.write("  opened in its window; any browser can open the URL too (--browser opens one instead)\n");
 
+  let shuttingDown = false;
   const shutDown = () => {
+    // A second ctrl+c does not wait for the shells.
+    if (shuttingDown) process.exit(0);
+    shuttingDown = true;
+    process.stdout.write("moontasks-lite: stopping the board, its agents and its shells\n");
     closeAllBoardWindows();
     instanceSocket.close();
     watcher.stop();
     hooks.stopLooking();
-    ptys.stopAllSessions();
     server.close();
-    process.exit(0);
+    void ptys.stopAllSessions().finally(() => process.exit(0));
   };
   stopServer = shutDown;
+  // Closing the last window stops everything, as quitting an app does. A browser page never does.
+  setLastWindowClosedHandler(() => {
+    if (!shuttingDown) shutDown();
+  });
   process.on("SIGINT", shutDown);
   process.on("SIGTERM", shutDown);
 }

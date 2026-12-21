@@ -6,9 +6,10 @@ import type { CommitPanelData, CommitRunKind } from "../board_types.js";
 import { collectPendingReviews, chooseRequestedMessage, describeReviewMessage } from "../commit/commit_reviews.js";
 import { CommitRuns } from "../commit/commit_runs.js";
 import { readCommitState, setFileStaging, stageEveryChange } from "../commit/commit_state.js";
+import { discardFileChanges } from "../commit/discard_file.js";
 import { findReviewRepoPath } from "../review/review_diff.js";
 import { UserError } from "../store/board_file.js";
-import { findReviewOfBody, type ApiHandler, type JsonBody } from "./review_routes.js";
+import { findReviewOfBody, readEveryReviewDiffOfBody, type ApiHandler, type JsonBody } from "./review_routes.js";
 
 /** Routes are built per request; the runs live as long as the server's PTYs. */
 const commitRunsOfPtys = new WeakMap<PtyRegistry, CommitRuns>();
@@ -29,6 +30,14 @@ export function buildCommitRoutes(boardRepo: string, ptys: PtyRegistry): Array<[
       if (!paths.length) throw new UserError("paths must name the files to stage");
       if (typeof body.stage !== "boolean") throw new UserError("stage must be true or false");
       setFileStaging(findCommitRepoPath(boardRepo, body), paths, body.stage);
+      return { ok: true };
+    }],
+    ["POST", /^\/api\/commit\/discard-file$/, (_, body) => {
+      if (typeof body.path !== "string" || !body.path) throw new UserError("path must name the file to discard");
+      if (readEveryReviewDiffOfBody(boardRepo, body)) throw new UserError("open the file's own review to discard it");
+      const { review } = findReviewOfBody(boardRepo, body);
+      if (review?.commit) throw new UserError("this review shows a commit: there are no local changes to discard");
+      discardFileChanges(findReviewRepoPath(boardRepo, review), body.path, typeof body.version === "string" ? body.version : null);
       return { ok: true };
     }],
     ["POST", /^\/api\/commit\/runs$/, (_, body) => {

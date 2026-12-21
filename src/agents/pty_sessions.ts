@@ -4,6 +4,14 @@
 import { randomBytes } from "node:crypto";
 import * as pty from "@lydell/node-pty";
 import { AGENT_QUIET_SECS } from "../board_types.js";
+import {
+  findProcessesOfShell,
+  findSurvivingProcesses,
+  isAnyProcessAlive,
+  readProcessTable,
+  sendSignalToProcesses,
+  type ProcessRow,
+} from "./process_tree.js";
 import { renderTerminalText } from "./terminal_text.js";
 import { addUtf8LocaleToEnv } from "./utf8_locale.js";
 
@@ -11,8 +19,9 @@ const REPLAY_LIMIT_CHARS = 256 * 1024;
 /** An ended shell stays listed this long so its tab can show how it ended. */
 const ENDED_LINGER_MS = 60_000;
 const SPAWN_FALLBACK_MS = 3000;
-/** moon's graceful stop: SIGHUP to the process group, then SIGKILL if it is still there. */
+/** moon's graceful stop: SIGHUP, then SIGKILL to what is still there after this long. */
 const STOP_GRACE_MS = 3000;
+const STOP_POLL_MS = 50;
 /** The type-ahead waits for this much silence: the agent has drawn its input box. */
 const TYPE_AHEAD_QUIET_MS = 250;
 /** It types anyway once this long has passed since the process started. */
@@ -164,27 +173,38 @@ export class PtySession {
   }
 
   /**
-   * Hangs up the process group first, so an agent like codex can save its session and resume
-   * later, then kills it if it is still there after STOP_GRACE_MS.
+   * Hangs up the shell and all it started first, so an agent like codex can save its session and
+   * resume later, then kills what is still there after STOP_GRACE_MS. Done once nothing is left.
    */
-  stopProcess(): void {
+  async stopProcess(table?: ProcessRow[]): Promise<void> {
     if (!this.isRunning) return;
     const child = this.process;
     if (!child) return this.markEnded(-1);
     if (process.platform === "win32") return child.kill();
-    try {
-      process.kill(-child.pid, "SIGHUP");
-    } catch {
-      child.kill("SIGHUP");
-    }
-    setTimeout(() => {
-      if (!this.isRunning) return;
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
+    const started = findProcessesOfShell(child.pid, table ?? readProcessTable());
+    this.signalShellGroup(child, "SIGHUP");
+    sendSignalToProcesses(started.filter((row) => row.pgid !== child.pid), "SIGHUP");
+    const deadline = Date.now() + STOP_GRACE_MS;
+    while (this.isRunning || isAnyProcessAlive(started)) {
+      if (Date.now() >= deadline) {
+        sendSignalToProcesses(findSurvivingProcesses(started, readProcessTable()), "SIGKILL");
+        if (this.isRunning) this.signalShellGroup(child, "SIGKILL");
+        return;
       }
-    }, STOP_GRACE_MS).unref();
+      await new Promise((wake) => setTimeout(wake, STOP_POLL_MS));
+    }
+  }
+
+  private signalShellGroup(child: pty.IPty, signal: NodeJS.Signals): void {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      try {
+        child.kill(signal);
+      } catch {
+        // Gone already.
+      }
+    }
   }
 
   private spawnProcess(cols: number, rows: number): void {
@@ -304,7 +324,11 @@ export class PtyRegistry {
     return !!id && !!this.sessions.get(id)?.isRunning;
   }
 
-  stopAllSessions(): void {
-    for (const session of this.sessions.values()) session.stopProcess();
+  /** Done once every shell, and what it started, is gone. */
+  async stopAllSessions(): Promise<void> {
+    const running = [...this.sessions.values()].filter((session) => session.isRunning);
+    if (!running.length) return;
+    const table = readProcessTable();
+    await Promise.all(running.map((session) => session.stopProcess(table)));
   }
 }

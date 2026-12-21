@@ -1,0 +1,39 @@
+{
+  "name": "moontasks-lite",
+  "version": "0.1.8",
+  "description": "A web board for moontasks: tasks, agents and their terminals in the browser",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "moontasks-lite": "dist/server/cli.js"
+  },
+  "files": [
+    "dist",
+    "desktop/bin",
+    "desktop/icons",
+    "!dist/**/*_tests.js",
+    "!dist/**/*.map",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.19",
+    "open": "^11.0.4",
+    "ws": "^8.23.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antoineMoPa/moontasks-lite.git"
+  },
+  "keywords": [
+    "moontasks",
+    "kanban",
+    "agents",
+    "claude",
+    "codex",
+    "terminal",
+    "ghostty"
+  ]
+}

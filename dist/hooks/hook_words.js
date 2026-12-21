@@ -1,0 +1,226 @@
+// What a hook says, as text: its file's front matter, its times, its pill. Pure, so the
+// server and the browser share it. Port of moon's hooks.rs and hooks/files.rs.
+import { HOOK_STARTS, SCHEDULE_EVERY, } from "../board_types.js";
+const FENCE = "---";
+/** The words a column hook's prompt is filled with as it fires. */
+export const COLUMN_HOOK_PLACEHOLDERS = ["{title}", "{notes}", "{from}", "{folder}", "{id}"];
+export function findTimeAsked(every) {
+    if (every === "minute")
+        return "nothing";
+    if (every === "hour")
+        return "minute_past";
+    return "time_of_day";
+}
+export function isScheduleEvery(word) {
+    return SCHEDULE_EVERY.includes(word);
+}
+export function isHookStart(word) {
+    return HOOK_STARTS.includes(word);
+}
+/** A harness name as moon's check_harness_name takes it: lower case letters, digits, dashes. */
+export function isHarnessName(word) {
+    return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(word);
+}
+const pad = (value) => String(value).padStart(2, "0");
+/** `08:30`. */
+export function formatHhMm(at) {
+    return `${pad(at.hour)}:${pad(at.minute)}`;
+}
+/** `8:30` or `08:30`, and nothing else. */
+export function parseHhMm(text) {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
+    if (!match)
+        return null;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    return hour < 24 && minute < 60 ? { hour, minute } : null;
+}
+/** `:30` or `30`: the minute past the hour an hourly schedule runs at. */
+export function parseMinutePast(text) {
+    const minute = text.trim().replace(/^:+/, "");
+    if (!/^\d{1,2}$/.test(minute))
+        return null;
+    const value = Number(minute);
+    return value < 60 ? { hour: 0, minute: value } : null;
+}
+/** The time as a schedule running `every` writes it: `08:30`, `:30`, or nothing. */
+export function writeTimeFor(at, every) {
+    const asked = findTimeAsked(every);
+    if (asked === "nothing")
+        return "";
+    if (asked === "minute_past")
+        return `:${pad(at.minute)}`;
+    return formatHhMm(at);
+}
+/** What a schedule running `every` makes of `text`, or null for text that is not such a time. */
+export function parseTimeFor(every, text) {
+    const asked = findTimeAsked(every);
+    if (asked === "nothing")
+        return { hour: 0, minute: 0 };
+    if (asked === "minute_past")
+        return parseMinutePast(text);
+    return parseHhMm(text);
+}
+/**
+ * The time typed for one kind of schedule, kept as near as it goes when switched to another:
+ * `08:30` becomes `:30` for every hour, and `:30` becomes `09:30`.
+ */
+export function carryTimeOver(typed, from, to) {
+    const parsed = parseTimeFor(from, typed) ?? { hour: 9, minute: 0 };
+    const at = findTimeAsked(from) === "time_of_day" ? parsed : { hour: 9, minute: parsed.minute };
+    return writeTimeFor(at, to);
+}
+/** The error a schedule's typed time gets in its editor. */
+export function describeBadTime(every, typed) {
+    return findTimeAsked(every) === "minute_past"
+        ? `${JSON.stringify(typed)} is not a minute past the hour, such as :30`
+        : `${JSON.stringify(typed)} is not a time such as 08:30`;
+}
+/** `Morning standup` is kept as `morning-standup`. */
+export function makeScheduleName(typed) {
+    let name = "";
+    let pendingDash = false;
+    for (const character of typed) {
+        if (/[\p{L}\p{N}]/u.test(character)) {
+            if (pendingDash && name)
+                name += "-";
+            pendingDash = false;
+            name += character.toLowerCase();
+        }
+        else {
+            pendingDash = true;
+        }
+    }
+    return name;
+}
+/** The word a hook's file and pill name what it starts: its harness, else its agent. */
+export function describeStartWord(hook) {
+    return hook.harness ?? hook.start;
+}
+/** `standup · 08:30`, `triage · weekdays 23:00`, `sync · hourly :15`, `ping · every minute`. */
+export function describeSchedulePill(schedule) {
+    const when = schedule.every === "minute" ? "every minute"
+        : schedule.every === "hour" ? `hourly :${pad(schedule.at.minute)}`
+            : schedule.every === "day" ? formatHhMm(schedule.at)
+                : `weekdays ${formatHhMm(schedule.at)}`;
+    return `${schedule.name} · ${when}`;
+}
+/** A schedule's pill hover: `every day`, `every weekday`... */
+export function describeScheduleEvery(every) {
+    return every === "minute" ? "every minute" : every === "hour" ? "every hour" : every === "day" ? "every day" : "every weekday";
+}
+export class HookFileError extends Error {
+}
+/**
+ * The keys between the fences, and the prompt after them. Read loosely, as moon does: keys in
+ * any order, `#` comments, a missing closing fence. A file with no fences is all prompt.
+ */
+export function splitFrontMatter(text) {
+    const lines = text.split(/\r?\n/);
+    if (lines[0]?.trim() !== FENCE)
+        return { keys: new Map(), prompt: text.trim() };
+    const keys = new Map();
+    const promptLines = [];
+    let inKeys = true;
+    for (const line of lines.slice(1)) {
+        if (!inKeys) {
+            promptLines.push(line);
+            continue;
+        }
+        const trimmed = line.trim();
+        if (trimmed === FENCE)
+            inKeys = false;
+        else if (!trimmed || trimmed.startsWith("#"))
+            continue;
+        else {
+            const colon = trimmed.indexOf(":");
+            if (colon < 0)
+                throw new HookFileError(`${JSON.stringify(trimmed)} is not a \`key: value\` line`);
+            const value = trimmed.slice(colon + 1).split(" #")[0] ?? "";
+            keys.set(trimmed.slice(0, colon).trim(), value.trim());
+        }
+    }
+    return { keys, prompt: promptLines.join("\n").trim() };
+}
+function takeStart(keys) {
+    const word = keys.get("start") ?? "claude";
+    keys.delete("start");
+    if (isHookStart(word))
+        return { start: word, harness: null };
+    if (isHarnessName(word))
+        return { start: "shell", harness: word };
+    throw new HookFileError(`start: ${JSON.stringify(word)} is not one of ${HOOK_STARTS.join(", ")}, nor the name of a harness`);
+}
+function refuseLeftoverKeys(keys) {
+    const [key] = keys.keys();
+    if (key !== undefined)
+        throw new HookFileError(`\`${key}:\` is not something a hook says`);
+}
+export function parseColumnHook(column, text) {
+    const { keys, prompt } = splitFrontMatter(text);
+    const { start, harness } = takeStart(keys);
+    refuseLeftoverKeys(keys);
+    return { column, start, harness, prompt };
+}
+export function parseSchedule(name, text) {
+    const { keys, prompt } = splitFrontMatter(text);
+    const everyWord = keys.get("every") ?? "day";
+    keys.delete("every");
+    if (!isScheduleEvery(everyWord)) {
+        throw new HookFileError(`every: ${JSON.stringify(everyWord)} is not \`minute\`, \`hour\`, \`day\` or \`weekdays\``);
+    }
+    const every = everyWord;
+    const typed = keys.get("at");
+    keys.delete("at");
+    let at;
+    const asked = findTimeAsked(every);
+    if (asked === "nothing" || (asked === "minute_past" && typed === undefined))
+        at = { hour: 0, minute: 0 };
+    else if (typed === undefined)
+        throw new HookFileError("no `at:` time, such as `at: 08:30`");
+    else {
+        const parsed = parseTimeFor(every, typed);
+        if (!parsed) {
+            throw new HookFileError(every === "hour"
+                ? `at: ${JSON.stringify(typed)} is not a minute past the hour, such as :30`
+                : `at: ${JSON.stringify(typed)} is not a time such as 08:30`);
+        }
+        at = parsed;
+    }
+    const { start, harness } = takeStart(keys);
+    refuseLeftoverKeys(keys);
+    return { name, every, at, start, harness, prompt };
+}
+/** A hook's file, written one way so one saved from the board reads as one written by hand. */
+export function renderHookFile(keys, prompt) {
+    const lines = [FENCE, ...keys.filter(([, value]) => value !== "").map(([key, value]) => `${key}: ${value}`), FENCE];
+    return `${lines.join("\n")}\n${prompt.trimEnd()}\n`;
+}
+export function renderColumnHookFile(hook) {
+    return renderHookFile([["start", describeStartWord(hook)]], hook.prompt);
+}
+export function renderScheduleFile(schedule) {
+    return renderHookFile([["every", schedule.every], ["at", writeTimeFor(schedule.at, schedule.every)], ["start", describeStartWord(schedule)]], schedule.prompt);
+}
+/**
+ * The prompt with each placeholder filled in, in one pass: a value holding a placeholder is
+ * not filled in again. Values lose trailing whitespace, as in moon.
+ */
+export function fillPlaceholders(prompt, fillings) {
+    let filled = "";
+    let rest = prompt;
+    for (let open = rest.indexOf("{"); open >= 0; open = rest.indexOf("{")) {
+        filled += rest.slice(0, open);
+        const after = rest.slice(open);
+        const placeholder = Object.keys(fillings).find((key) => after.startsWith(key));
+        if (placeholder !== undefined) {
+            filled += fillings[placeholder].trimEnd();
+            rest = after.slice(placeholder.length);
+        }
+        else {
+            filled += "{";
+            rest = after.slice(1);
+        }
+    }
+    return filled + rest;
+}

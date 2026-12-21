@@ -15,6 +15,7 @@ import { answerFileRequest } from "./file_routes.js";
 import { answerReviewPictureRequest } from "./review_picture_route.js";
 import { buildReviewRoutes } from "./review_routes.js";
 import { buildCommitRoutes } from "./commit_routes.js";
+import { buildLaneRoutes, putTasksInLaneOfBody } from "./lane_routes.js";
 import { buildPaletteRoutes } from "./palette_routes.js";
 import { buildProjectRoutes } from "../project/project_routes.js";
 import { buildProjectSwitchRoutes } from "../project/project_switch_routes.js";
@@ -139,9 +140,11 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }) {
             }],
         ["GET", /^\/api\/board$/, () => readBoardSnapshot(repoPath, runs)],
         ...buildProjectSwitchRoutes(repoPath),
-        ["POST", /^\/api\/tasks$/, (_, body) => ({
-                id: createTaskFolder(repoPath, readString(body, "title"), readString(body, "column"), readEnd(body)),
-            })],
+        ["POST", /^\/api\/tasks$/, (_, body) => {
+                const id = createTaskFolder(repoPath, readString(body, "title"), readString(body, "column"), readEnd(body));
+                putTasksInLaneOfBody(repoPath, [id], body);
+                return { id };
+            }],
         ["PATCH", /^\/api\/tasks\/([^/]+)$/, ([id], body) => {
                 if (typeof body.title === "string")
                     renameTask(repoPath, id, body.title);
@@ -153,6 +156,7 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }) {
                 const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === "string") : [];
                 if (!ids.length)
                     throw new UserError("no tasks to move");
+                putTasksInLaneOfBody(repoPath, ids, body);
                 moveTasksToColumn(repoPath, ids, column, readNumber(body, "index"), true);
                 if (column === DONE_COLUMN_ID)
                     for (const id of ids)
@@ -190,6 +194,7 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }) {
                 if ("label" in body)
                     renameColumnOnBoard(repoPath, id, readString(body, "label"));
             }],
+        ...buildLaneRoutes(repoPath),
         ...buildReviewRoutes(repoPath, runs),
         ...buildCommitRoutes(repoPath, ptys),
         ...buildPaletteRoutes(repoPath),

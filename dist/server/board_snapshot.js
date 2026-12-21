@@ -3,6 +3,8 @@ import { basename } from "node:path";
 import { HOOK_RUNS_IN_A_ROW_CAP } from "../board_types.js";
 import { isColumnSort, sortColumnCards } from "../store/column_sort.js";
 import { readBoardConfig } from "../store/board_file.js";
+import { readBoardLanes } from "../store/board_lanes.js";
+import { findLaneOfTask } from "../lanes.js";
 import { listReviews } from "../store/reviews.js";
 import { findPullRequestUrl } from "../review/review_links.js";
 import { BOARD_TASK_ID, listCardTasks, readTaskNotes } from "../store/task_folders.js";
@@ -14,6 +16,7 @@ const NOTES_PREVIEW_CHARS = 240;
 export const DONE_COLUMN_ID = "done";
 export function readBoardSnapshot(repoPath, runs) {
     const board = readBoardConfig(repoPath);
+    const lanes = readBoardLanes(board);
     const columnIds = new Set(board.columns.map((column) => column.id));
     const reviews = listReviews(repoPath);
     const tasks = listCardTasks(repoPath)
@@ -22,6 +25,7 @@ export function readBoardSnapshot(repoPath, runs) {
         id,
         title: metadata.title,
         column: metadata.status,
+        lane: findLaneOfTask(metadata.lane, lanes),
         position: metadata.position ?? 0,
         tags: metadata.tags ?? [],
         notesPreview: readTaskNotes(repoPath, id).trim().slice(0, NOTES_PREVIEW_CHARS),
@@ -44,6 +48,7 @@ export function readBoardSnapshot(repoPath, runs) {
         repoName: basename(repoPath),
         repoPath,
         columns: board.columns,
+        lanes,
         tasks: arrangeSortedColumns(board.columns, tasks),
         boardTask: readBoardTask(repoPath, runs),
         hooks: readBoardHooks(repoPath),

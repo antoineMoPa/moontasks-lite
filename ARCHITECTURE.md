@@ -106,7 +106,7 @@ Wire (moon's, same files and socket):
 `npm run desktop` and `moontasks-lite` look for the window binary in this order:
 1. `MOONTASKS_LITE_SHELL=<path>`
 2. `desktop/bin/`, filled by `npm run fetch:neutralino` (downloads once, SHA-256 pinned in `scripts/fetch_neutralino.mjs`)
-3. `desktop/bin/` in the published package: `scripts/publishFlow.sh` puts every platform's binary there (`fetch_neutralino.mjs --all`), so one `npm publish` ships them all
+3. `desktop/bin/` in the published package: `scripts/publishFlow.sh` puts every platform's binary there (`fetch_neutralino.mjs --all`), so one push of the `release` branch ships them all
 
 Nothing compiles. In `npm run desktop`:
 - Board TS and CSS edits reload the page.

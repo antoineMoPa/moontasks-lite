@@ -29,7 +29,7 @@ export function announceBoardChange(): void {
 }
 
 const ok = (body: unknown = {}): FakeAnswer => ({ status: 200, body });
-const NOT_IN_DEMO = "not available in the demo: install with npx moontasks-lite";
+const NOT_IN_DEMO = "not available in the demo: install with npx github:antoineMoPa/moontasks-lite#release";
 
 let paletteHistory: HistoryEntry[] = [];
 const shellRuns = new Map<string, ShellRunView>();

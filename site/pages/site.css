@@ -37,7 +37,7 @@ dd { margin: 4px 0 16px 24px; }
 code { font-family: 'Courier New', monospace; overflow-wrap: anywhere; }
 p code, dt code, li code, dd code { padding: 1px 4px; background: #efece2; }
 .terminal-command { margin-bottom: 22px; padding: 12px; border: 1px solid #222; background: #fff; box-shadow: 5px 5px 0 #222; }
-.terminal-command code { display: block; margin-bottom: 10px; white-space: pre-wrap; }
+.terminal-command code { display: block; margin-bottom: 10px; white-space: pre; overflow-x: auto; }
 button { padding: 3px 10px; border: 1px solid #222; border-radius: 0; background: #ffe66d; color: #222; font: 14px Arial, sans-serif; cursor: pointer; }
 button:active { transform: translate(1px, 1px); }
 footer { padding-top: 18px; }

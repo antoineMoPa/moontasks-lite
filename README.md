@@ -11,12 +11,12 @@ A lightweight kanban board agent multiplexer for running multiple agents, review
 In the repo you want a board for:
 
 ```sh
-npx moontasks-lite
+npx github:antoineMoPa/moontasks-lite#release
 ```
 
-It opens the board in its own window. Use `--browser` to open it in your browser instead.
+It installs the latest release from GitHub. `#v0.1.8` in place of `#release` pins a version. It opens the board in its own window. Use `--browser` to open it in your browser instead.
 
-`npx moontasks-lite --install-launcher` adds a **Moontasks Lite** app (macOS `/Applications`, Linux app menu) with the moontasks icon. It opens the last board you served. `--uninstall-launcher` removes it.
+`npx github:antoineMoPa/moontasks-lite#release --install-launcher` adds a **Moontasks Lite** app (macOS `/Applications`, Linux app menu) with the moontasks icon. It opens the last board you served. `--uninstall-launcher` removes it.
 
 ## Start from source
 
@@ -37,7 +37,7 @@ Both reload when you save a file. `npm test` runs the tests.
 - In a browser, `Alt+W` closes a tab and `Alt+T` opens a shell. In the window, `⌘W` and `⌘T` do.
 - Agents take turns in one tab. `⌘`+click (`Ctrl`+click on Linux) an agent on the board or a card to give it its own tab.
 - In a terminal, `Ctrl` + a letter goes to the shell. On Linux, `Ctrl+Shift+P` or `Alt+X` opens the palette from there.
-- `npx moontasks-lite --help` lists the options.
+- `--help` lists the options.
 
 ## Rust/egui version
 

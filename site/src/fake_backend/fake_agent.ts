@@ -115,7 +115,7 @@ class DecoyAgent implements FakeProgram {
         const typed = this.line.trim();
         this.line = "";
         this.terminal.writeOutput("\r\n");
-        if (typed) this.terminal.writeOutput(`${DIM}This agent is a recording, so it cannot answer. ${RESET}Run ${BOLD}npx moontasks-lite${RESET}${DIM} for real agents.${RESET}\r\n`);
+        if (typed) this.terminal.writeOutput(`${DIM}This agent is a recording, so it cannot answer. ${RESET}Run ${BOLD}npx github:antoineMoPa/moontasks-lite#release${RESET}${DIM} for real agents.${RESET}\r\n`);
         this.writePrompt();
       } else if (char === "\x7f") {
         if (this.line) {

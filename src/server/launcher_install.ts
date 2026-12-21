@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 export const LAUNCHER_NAME = "Moontasks Lite";
 const BUNDLE_ID = "com.moontasks.lite.launcher";
 const PROGRAM = "moontasks-lite";
+/** What npx installs: the release branch on GitHub, as scripts/release/release_branch.mjs pushes it. */
+export const INSTALL_SPEC = "github:antoineMoPa/moontasks-lite#release";
 /** The ICNS types macOS reads PNG data under, with each one's pixel size (classic's ICNS_ENTRIES). */
 const ICNS_ENTRIES: [string, number][] = [
   ["icp5", 32], ["ic11", 32], ["icp6", 64], ["ic12", 64], ["ic07", 128],
@@ -88,12 +90,12 @@ export function readLauncherRepo(fallback: string | null): string | null {
 
 /**
  * npx's cache (`.../_npx/<hash>/...`) is pruned, so a launcher pointing into it would break:
- * it runs `npx --yes moontasks-lite` then. An installed copy runs its own cli.js.
+ * it runs `npx --yes github:antoineMoPa/moontasks-lite#release` then, which also picks up each new release. An installed copy runs its own cli.js.
  */
 export function describeLauncherCommand(nodePath: string, cliPath: string, fallbackRepo: string): LauncherCommand {
   const tail = ["--from-launcher", "--repo-fallback", fallbackRepo];
   if (cliPath.split(/[\\/]/).includes("_npx")) {
-    return { nodePath, args: [join(dirname(nodePath), "npx"), "--yes", PROGRAM, ...tail] };
+    return { nodePath, args: [join(dirname(nodePath), "npx"), "--yes", INSTALL_SPEC, ...tail] };
   }
   return { nodePath, args: [cliPath, ...tail] };
 }

@@ -21,7 +21,7 @@ const HELP = [
   "  git diff       the change in review  echo <text>    print text",
   "  npm test       run the tests         clear          clear the screen",
   "",
-  `Install the real thing: ${YELLOW}npx moontasks-lite${RESET}`,
+  `Install the real thing: ${YELLOW}npx github:antoineMoPa/moontasks-lite#release${RESET}`,
 ];
 
 const GIT_LOG = [
@@ -182,7 +182,7 @@ class DecoyShell implements FakeProgram {
       }
       case "git": return this.runGit(args[0] ?? "");
       case "npm": return args[0] === "test" || (args[0] === "run" && args[1] === "test") ? NPM_TEST : describeUnavailable(line);
-      case "npx": return args[0] === "moontasks-lite" ? ["You are looking at it. Run it in a repo of yours to get the real board."] : describeUnavailable(line);
+      case "npx": return args[0] === "moontasks-lite" || args[0] === "github:antoineMoPa/moontasks-lite#release" ? ["You are looking at it. Run it in a repo of yours to get the real board."] : describeUnavailable(line);
       case "claude":
       case "codex": return [`Agents start from a card here: press ${BOLD}⌘K${RESET}, type a task, Enter.`];
       case "exit": {

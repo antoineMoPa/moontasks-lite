@@ -9,7 +9,7 @@ test("an installed copy runs its own cli.js; one in npx's cache runs npx", () =>
     args: ["/g/lib/node_modules/moontasks-lite/dist/server/cli.js", "--from-launcher", "--repo-fallback", "/repo"],
   });
   const fromNpx = describeLauncherCommand("/n/bin/node", "/h/.npm/_npx/ab12/node_modules/moontasks-lite/dist/server/cli.js", "/repo");
-  assert.deepEqual(fromNpx.args.slice(0, 3), ["/n/bin/npx", "--yes", "moontasks-lite"]);
+  assert.deepEqual(fromNpx.args.slice(0, 3), ["/n/bin/npx", "--yes", "github:antoineMoPa/moontasks-lite#release"]);
 });
 
 test("the login shell command quotes paths with spaces and quotes, and parses as sh", () => {

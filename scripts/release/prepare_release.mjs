@@ -1,6 +1,7 @@
-// Prepare a release: one version, tests, the site, every platform's verified window binary in
-// the package, a dry-run pack, then the release commit, tag and push. What is left - npm login
-// and npm publish - is printed.
+// Release: one version, tests, the site, every platform's verified window binary in the package,
+// a dry-run pack, the version commit pushed on main, then the packed package committed on the
+// release branch, tagged v<version> and pushed. `npx github:antoineMoPa/moontasks-lite#release`
+// installs it: no npm registry, no npm account.
 //
 //   scripts/publishFlow.sh            bump the patch version
 //   scripts/publishFlow.sh minor      or major, patch, or an exact 1.2.3
@@ -9,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { commitReleaseTree, INSTALL_SPEC, pushRelease, RELEASE_BRANCH } from "./release_branch.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const neutralinoConfigPath = join(root, "desktop", "neutralino.config.json");
@@ -54,18 +56,9 @@ function checkGitState(version) {
   if (branch !== "main") stopWithError(`on branch ${branch}: release from main`);
   const dirty = readCommandOutput("git", ["status", "--porcelain"]);
   if (dirty) stopWithError(`uncommitted changes:\n${dirty}\ncommit or stash them first`);
-  if (readCommandOutput("git", ["tag", "--list", `v${version}`])) stopWithError(`tag v${version} exists already: pass minor, major or a higher x.y.z`);
+  const tagTaken = readCommandOutput("git", ["tag", "--list", `v${version}`]) || readCommandOutput("git", ["ls-remote", "--tags", "origin", `v${version}`]);
+  if (tagTaken) stopWithError(`tag v${version} exists already: pass minor, major or a higher x.y.z`);
   process.stdout.write("  main, clean, tag free\n");
-}
-
-/** Whether `name@version` is on the registry already: 404 means the name is free. */
-async function checkRegistry(name, version) {
-  process.stdout.write(`\n▸ npm registry: ${name}@${version}\n`);
-  const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`);
-  if (response.status === 404) return process.stdout.write("  name free\n");
-  const body = await response.json();
-  if (body.versions?.[version]) stopWithError(`${name}@${version} is published already: pass minor, major or a higher x.y.z`);
-  process.stdout.write("  name taken: make sure it is yours\n");
 }
 
 /** The version on package.json, its lockfile, and the window's config. */
@@ -89,33 +82,37 @@ function checkPackedFiles() {
   process.stdout.write(`  ${packed.name}@${packed.version}: ${packed.entryCount} files, ${(packed.size / 1024 / 1024).toFixed(1)} MB packed\n`);
 }
 
-function commitTagAndPush(version) {
-  process.stdout.write(`\n▸ git: release commit, tag v${version}, push\n`);
+/** The version commit on main, pushed: main carries no tag, the release branch's commit does. */
+function commitAndPushMain(version) {
+  process.stdout.write(`\n▸ git: version commit on main, push\n`);
   if (readCommandOutput("git", ["status", "--porcelain"])) {
     execFileSync("git", ["commit", "-am", `release ${version}`], { cwd: root, stdio: "inherit" });
   }
-  execFileSync("git", ["tag", "-a", `v${version}`, "-m", `release ${version}`], { cwd: root, stdio: "inherit" });
-  execFileSync("git", ["push", "--follow-tags"], { cwd: root, stdio: "inherit" });
+  execFileSync("git", ["push"], { cwd: root, stdio: "inherit" });
+  return readCommandOutput("git", ["rev-parse", "HEAD"]);
+}
+
+function publishReleaseBranch(version, sourceSha) {
+  process.stdout.write(`\n▸ git: the packed package on ${RELEASE_BRANCH}, tag v${version}, push\n`);
+  const commit = commitReleaseTree(root, version, sourceSha);
+  pushRelease(root, version, commit);
 }
 
 const mainPackage = readJson(join(root, "package.json"));
 const version = computeNextVersion(mainPackage.version, process.argv[2]);
 
 checkGitState(version);
-await checkRegistry(mainPackage.name, version);
 setVersionEverywhere(mainPackage.version, version);
 runStep("install exactly what the lockfile says", "npm", ["ci", "--no-audit", "--no-fund"]);
 runStep("build and test", "npm", ["test"]);
 runStep("build the site", "npm", ["run", "build:site"]);
 runStep("window binaries for every platform: download Neutralino, check each SHA-256", "node", ["scripts/fetch_neutralino.mjs", "--all"]);
 checkPackedFiles();
-commitTagAndPush(version);
+publishReleaseBranch(version, commitAndPushMain(version));
 
 process.stdout.write(`
-✓ ${mainPackage.name}@${version} is committed, tagged and pushed. To publish it:
+✓ ${mainPackage.name}@${version} is on the ${RELEASE_BRANCH} branch. Anywhere:
 
-  npm login
-  npm publish --access public
-
-Then, anywhere: npx ${mainPackage.name}
+  npx ${INSTALL_SPEC}
+  npx ${INSTALL_SPEC.replace(`#${RELEASE_BRANCH}`, `#v${version}`)}   this version only
 `);

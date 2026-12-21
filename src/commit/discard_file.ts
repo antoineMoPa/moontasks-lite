@@ -30,6 +30,7 @@ export function discardFileChanges(repoPath: string, path: string, version: stri
   const committed = paths.filter((changed) => isPathInHead(repoPath, changed));
   const added = paths.filter((changed) => !committed.includes(changed));
   for (const restored of committed) refuseOverwritingAnotherFile(repoPath, restored);
+  if (file.movedFrom) refuseOverwritingFileAtMoveSource(repoPath, file.movedFrom);
 
   // Restore first: a move whose old side cannot come back keeps its new one.
   if (committed.length) runGit(repoPath, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...committed]);
@@ -65,6 +66,11 @@ function refuseOverwritingAnotherFile(repoPath: string, path: string): void {
   for (let folder = dirname(path); folder !== "."; folder = dirname(folder)) {
     if (findKindOnDisk(join(repoPath, folder)) === "file") throw new UserError(`${folder} is a file now; nothing was discarded`);
   }
+}
+
+/** A move's old path is empty on disk: a file there now was written since, and checkout would replace it. */
+function refuseOverwritingFileAtMoveSource(repoPath: string, movedFrom: string): void {
+  if (findKindOnDisk(join(repoPath, movedFrom))) throw new UserError(`${movedFrom} holds another file now; nothing was discarded`);
 }
 
 function findKindOnDisk(fullPath: string): "file" | "folder" | null {

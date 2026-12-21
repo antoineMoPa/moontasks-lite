@@ -2,6 +2,7 @@
 // fake routes change it; a reload starts it over.
 
 import { type AgentKind, type BoardColumn, type BoardView, type ColumnEnd, type ReviewView, type RunView, type StartableAgent, type TaskCardView, type TaskFileView } from "../../../src/board_types.js";
+import { createDefaultLane, DEFAULT_LANE_ID } from "../../../src/lanes.js";
 import { DECOY_REPO_NAME, DECOY_REPO_PATH } from "./decoy_repo.js";
 import { describeQuickTaskScript, describeTimezoneFixScript, startFakeAgent, type ScriptBeat } from "./fake_agent.js";
 import { startFakeShell } from "./fake_shell.js";
@@ -193,6 +194,7 @@ export function describeDecoyBoard(): BoardView {
     id: task.id,
     title: task.title,
     column: task.column,
+    lane: DEFAULT_LANE_ID,
     position: index,
     tags: task.tags,
     notesPreview: task.notes.trim().slice(0, 240),
@@ -207,6 +209,7 @@ export function describeDecoyBoard(): BoardView {
     repoName: DECOY_REPO_NAME,
     repoPath: DECOY_REPO_PATH,
     columns,
+    lanes: [createDefaultLane()],
     tasks: cards,
     boardTask: null,
     hooks: { columns: [], schedules: [], unreadable: [], keptRuns: [] },

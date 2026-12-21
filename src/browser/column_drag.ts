@@ -8,6 +8,8 @@ export interface ColumnDragHandlers {
   /** The new order, left to right; the DOM already shows it. */
   onDropped(orderedIds: string[]): void;
   onCanceled(): void;
+  /** Elements that slide with a column: its cells in each swimlane. */
+  listFollowers?(columnId: string): HTMLElement[];
 }
 
 export function attachColumnDrag(heading: HTMLElement, column: HTMLElement, handlers: ColumnDragHandlers): void {
@@ -21,6 +23,10 @@ export function attachColumnDrag(heading: HTMLElement, column: HTMLElement, hand
     const step = columns.length > 1 ? rects[1]!.left - rects[0]!.left : rects[0]!.width;
     let dragging = false;
     let target = from;
+    const followers = columns.map((element) => handlers.listFollowers?.(element.dataset.columnId ?? "") ?? []);
+    const shiftColumn = (index: number, transform: string) => {
+      for (const element of [columns[index]!, ...followers[index]!]) element.style.transform = transform;
+    };
 
     const moveColumn = (move: PointerEvent) => {
       const dx = move.clientX - down.clientX;
@@ -31,13 +37,13 @@ export function attachColumnDrag(heading: HTMLElement, column: HTMLElement, hand
         column.classList.add("column-dragging");
         handlers.onDragStarted();
       }
-      column.style.transform = `translateX(${dx}px)`;
+      shiftColumn(from, `translateX(${dx}px)`);
       const center = rects[from]!.left + rects[from]!.width / 2 + dx;
       target = columns.filter((other, index) => index !== from && rects[index]!.left + rects[index]!.width / 2 < center).length;
       columns.forEach((other, index) => {
         if (index === from) return;
         const shift = index > from && index <= target ? -step : index < from && index >= target ? step : 0;
-        other.style.transform = shift ? `translateX(${shift}px)` : "";
+        shiftColumn(index, shift ? `translateX(${shift}px)` : "");
       });
     };
 
@@ -46,7 +52,7 @@ export function attachColumnDrag(heading: HTMLElement, column: HTMLElement, hand
       heading.removeEventListener("pointerup", dropColumn);
       heading.removeEventListener("pointercancel", cancelDrag);
       if (!dragging) return;
-      for (const element of columns) {
+      for (const element of [...columns, ...followers.flat()]) {
         element.classList.add("column-no-transition");
         element.style.transform = "";
       }
@@ -62,7 +68,7 @@ export function attachColumnDrag(heading: HTMLElement, column: HTMLElement, hand
         board.insertBefore(column, anchor ?? null);
         handlers.onDropped(order.map((element) => element.dataset.columnId!));
       }
-      requestAnimationFrame(() => columns.forEach((element) => element.classList.remove("column-no-transition")));
+      requestAnimationFrame(() => [...columns, ...followers.flat()].forEach((element) => element.classList.remove("column-no-transition")));
     };
     const dropColumn = () => finishDrag(false);
     const cancelDrag = () => finishDrag(true);

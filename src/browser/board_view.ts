@@ -3,15 +3,15 @@
 import type { BoardColumn, BoardView, ColumnEnd, RunView, StartableAgent, TaskCardView } from "../board_types.js";
 import { api } from "./api_client.js";
 import { renderCard } from "./board_card.js";
-import { createDayLineWalker, doesColumnDrawDayLines, renderColumnHeading, showNewColumnInput } from "./board_columns.js";
-import { attachCardListWindow, updateAllCardListWindows, type CardWindowItem } from "./card_window.js";
-import { attachColumnDrag } from "./column_drag.js";
+import { createDayLineWalker, doesColumnDrawDayLines, showNewColumnInput } from "./board_columns.js";
+import { updateAllCardListWindows, type CardWindowItem } from "./card_window.js";
 import { createElement, describeTrackerId, showError } from "./dom_helpers.js";
 import { clearBoardMarks, describeWorkOnMarked, dropMarksOfGoneTasks, listMarkedTasksInBoardOrder, type BoardMarks } from "./board_marks.js";
 import { runWhenPointerIsUp } from "./pointer_hold.js";
 import type { RunTabPlace } from "./run_activity.js";
 import { renderBoardStrip } from "./hooks/hook_pills.js";
 import { updateHookEditor } from "./hooks/hook_editor.js";
+import { fitLanesToHeadings, LANE_MAX_SHARE, readLaneScrolls, renderLanesBoard, restoreLaneScrolls } from "./board_lanes_view.js";
 
 export { describeTagStyle, hueOfTag } from "./board_card.js";
 
@@ -60,17 +60,16 @@ export function renderBoardView(
   attachMarksClearOnBoardClick(container, state, actions);
   const scrollLeft = container.scrollLeft;
   const hoveredTaskId = container.querySelector<HTMLElement>(".card:hover, .card.hover-held")?.dataset.taskId;
-  const listScrolls = new Map(
-    [...container.querySelectorAll<HTMLElement>(".card-list")].map((list) => [list.dataset.columnId, list.scrollTop]),
-  );
-  container.replaceChildren(
-    ...board.columns.map((column, index) => renderColumn(board, column, index, state, actions)),
-    renderAddColumnButton(actions),
-  );
+  const scrollTop = container.scrollTop;
+  const laneScrolls = readLaneScrolls(container);
+  container.classList.add("lanes-mode");
+  container.replaceChildren(renderLanesBoard(board, state, actions));
+  restoreLaneScrolls(container, laneScrolls);
+  fitLanesToHeadings(container);
   renderBoardStripAbove(container, board, actions);
   updateHookEditor(board, actions);
   container.scrollLeft = scrollLeft;
-  for (const list of container.querySelectorAll<HTMLElement>(".card-list")) list.scrollTop = listScrolls.get(list.dataset.columnId) ?? 0;
+  container.scrollTop = scrollTop;
   updateAllCardListWindows(container);
   if (hoveredTaskId) holdHoverOnRebuiltCard(container, hoveredTaskId);
   attachCardWindowUpdates(container);
@@ -109,7 +108,7 @@ function attachMarksClearOnBoardClick(container: HTMLElement, state: BoardViewSt
   container.dataset.marksClear = "1";
   container.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
-    if (!target.matches(".board, .column, .card-list") || state.marks.marked.size === 0) return;
+    if (!target.matches(".board, .lanes-board, .lane-cells, .lane-cell, .lane-heads") || state.marks.marked.size === 0) return;
     clearBoardMarks(state.marks);
     actions.repaintMarks();
   });
@@ -152,44 +151,14 @@ async function createWorkOnMarkedTask(board: BoardView, marked: TaskCardView[], 
   }
 }
 
-function renderColumn(board: BoardView, column: BoardColumn, index: number, state: BoardViewState, actions: BoardActions): HTMLElement {
-  const allCards = board.tasks.filter((task) => task.column === column.id);
-  const shown = allCards.filter((task) => doesTaskMatchQuery(task, state.query));
-  const list = createElement("div", { class: "card-list" });
-  list.dataset.columnId = column.id;
-  const heading = renderColumnHeading(
-    { board, column, index, cards: allCards, onNewTaskAtTop: () => showNewCardInput(list, column.id, "top", actions) },
-    actions,
-  );
-  attachCardListWindow(list, listColumnRows(board, column, shown, state, actions));
-  if (allCards.length > 0 && shown.length === 0) {
-    list.append(createElement("div", { class: "column-note" }, `${allCards.length} hidden by the filter`));
-  }
-  const addAtBottom = createElement("button", { class: "add-card", title: "new task at the bottom" }, "+");
-  addAtBottom.addEventListener("click", () => showNewCardInput(list, column.id, "bottom", actions));
-  list.append(addAtBottom);
-  const section = createElement("section", { class: "column" }, heading, list);
-  attachCardDropTarget(section, list, column.id, allCards, state, actions);
-  section.dataset.columnId = column.id;
-  attachColumnDrag(heading, section, {
-    onDragStarted: () => (state.draggingColumnId = column.id),
-    onCanceled: () => {
-      state.draggingColumnId = null;
-      actions.refreshBoard();
-    },
-    onDropped: (orderedIds) => {
-      state.draggingColumnId = null;
-      api.reorderColumns(orderedIds).then(actions.refreshBoard, (error: unknown) => {
-        showError(error);
-        actions.refreshBoard();
-      });
-    },
-  });
-  return section;
-}
-
 /** The column's rows, cards and the day lines between them, drawn only when scrolled into view. */
-function listColumnRows(board: BoardView, column: BoardColumn, shown: TaskCardView[], state: BoardViewState, actions: BoardActions): CardWindowItem[] {
+export function listColumnRows(
+  board: BoardView,
+  column: BoardColumn,
+  shown: TaskCardView[],
+  state: BoardViewState,
+  actions: BoardActions,
+): CardWindowItem[] {
   const lineAbove = doesColumnDrawDayLines(column) ? createDayLineWalker() : () => null;
   const rows: CardWindowItem[] = [];
   for (const task of shown) {
@@ -205,7 +174,11 @@ function attachCardWindowUpdates(container: HTMLElement): void {
   if (container.dataset.cardWindows) return;
   container.dataset.cardWindows = "1";
   container.addEventListener("scroll", () => updateAllCardListWindows(container), { passive: true });
-  new ResizeObserver(() => updateAllCardListWindows(container)).observe(container);
+  new ResizeObserver(() => {
+    // A lane scrolls by itself past this height, so the next lane's bar stays in sight.
+    container.style.setProperty("--lane-max-height", `${Math.round(container.clientHeight * LANE_MAX_SHARE)}px`);
+    updateAllCardListWindows(container);
+  }).observe(container);
 }
 
 /** moon's board task strip sits over the columns, outside their sideways scroll. */
@@ -216,44 +189,11 @@ function renderBoardStripAbove(container: HTMLElement, board: BoardView, actions
   else container.before(strip);
 }
 
-/** Cards dropped anywhere on a column land before the card under the pointer, counted in the full column. */
-function attachCardDropTarget(
-  column: HTMLElement,
-  list: HTMLElement,
-  columnId: string,
-  allCards: TaskCardView[],
-  state: BoardViewState,
-  actions: BoardActions,
-): void {
-  const findCardAfterPointer = (clientY: number): HTMLElement | null => {
-    const cards = [...list.querySelectorAll<HTMLElement>(".card:not(.dragging)")];
-    return cards.find((card) => {
-      const rect = card.getBoundingClientRect();
-      return clientY < rect.top + rect.height / 2;
-    }) ?? null;
-  };
-  column.addEventListener("dragover", (event) => {
-    if (!state.draggingTaskIds) return;
-    event.preventDefault();
-    const marker = document.querySelector(".drop-marker") ?? createElement("div", { class: "drop-marker" });
-    const after = findCardAfterPointer(event.clientY);
-    list.insertBefore(marker, after ?? list.querySelector(".add-card"));
-  });
-  column.addEventListener("drop", (event) => {
-    event.preventDefault();
-    const taskIds = state.draggingTaskIds;
-    state.draggingTaskIds = null;
-    document.querySelector(".drop-marker")?.remove();
-    if (!taskIds) return;
-    const after = findCardAfterPointer(event.clientY);
-    const order = allCards.map((task) => task.id).filter((id) => !taskIds.includes(id));
-    const index = after?.dataset.taskId ? order.indexOf(after.dataset.taskId) : order.length;
-    api.moveTasks(taskIds, columnId, index < 0 ? order.length : index).then(actions.refreshBoard, showError);
-  });
-}
-
-/** Enter creates the task and opens it, a lasting blur creates it where it stands, Escape drops it. */
-function showNewCardInput(list: HTMLElement, columnId: string, end: ColumnEnd, actions: BoardActions): void {
+/**
+ * Enter creates the task and opens it, a lasting blur creates it where it stands, Escape drops it.
+ * `lane`: the swimlane the card starts in.
+ */
+export function showNewCardInput(list: HTMLElement, columnId: string, end: ColumnEnd, actions: BoardActions, lane?: string): void {
   list.querySelector(".new-card")?.remove();
   const input = createElement("input", { class: "new-card", placeholder: "new task title, Enter to create" });
   if (end === "top") list.prepend(input);
@@ -263,7 +203,7 @@ function showNewCardInput(list: HTMLElement, columnId: string, end: ColumnEnd, a
   let settled = false;
   const createTypedTask = (onCreated: (taskId: string) => void) => {
     settled = true;
-    api.createTask(input.value, columnId, end).then(({ id }) => {
+    api.createTask(input.value, columnId, end, lane).then(({ id }) => {
       input.remove();
       onCreated(id);
       actions.refreshBoard();
@@ -299,7 +239,7 @@ function showNewCardInput(list: HTMLElement, columnId: string, end: ColumnEnd, a
   }));
 }
 
-function renderAddColumnButton(actions: BoardActions): HTMLElement {
+export function renderAddColumnButton(actions: BoardActions): HTMLElement {
   const button = createElement("button", { class: "add-column", title: "add a column" }, "+");
   button.addEventListener("click", () =>
     showNewColumnInput((ghost) => button.replaceWith(ghost), (ghost) => ghost.replaceWith(button), undefined, actions),
@@ -308,7 +248,7 @@ function renderAddColumnButton(actions: BoardActions): HTMLElement {
 }
 
 /** What a card shows is what it can be found by: title, notes, tags, and its tracker id. */
-function doesTaskMatchQuery(task: TaskCardView, query: string): boolean {
+export function doesTaskMatchQuery(task: TaskCardView, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   const trackerId = task.trackerUrl ? describeTrackerId(task.trackerUrl) : "";
@@ -372,7 +312,10 @@ function lockWheelScrollToOneAxis(container: HTMLElement): void {
       container.scrollLeft += event.deltaX * scale;
       return;
     }
-    const list = (event.target as Element).closest<HTMLElement>(".card-list");
-    if (list) list.scrollTop += event.deltaY * scale;
+    // A lane scrolls by itself until its end; past it, the board does.
+    const lane = (event.target as Element).closest<HTMLElement>(".lane-cells");
+    const canLaneScroll = lane && (event.deltaY > 0 ? lane.scrollTop + lane.clientHeight < lane.scrollHeight - 1 : lane.scrollTop > 0);
+    if (lane && canLaneScroll) lane.scrollTop += event.deltaY * scale;
+    else container.scrollTop += event.deltaY * scale;
   }, { passive: false });
 }

@@ -1,6 +1,6 @@
 // Typed calls to the server's /api/. The token travels as a same-site cookie.
 
-import type { BoardColumn, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, PathCompletion, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun, BuildTarget, ProjectCommand, ProjectSettingsView, WorkspaceColor } from "../board_types.js";
+import type { BoardColumn, BoardLane, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, PathCompletion, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun, BuildTarget, ProjectCommand, ProjectSettingsView, WorkspaceColor } from "../board_types.js";
 
 async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -17,14 +17,20 @@ const taskPath = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}`;
 
 export const api = {
   fetchBoard: () => requestJson<BoardView>("GET", "/api/board"),
-  createTask: (title: string, column: string, end: ColumnEnd) =>
-    requestJson<{ id: string }>("POST", "/api/tasks", { title, column, end }),
+  /** `lane`: the swimlane the card starts in; undefined, the default lane. */
+  createTask: (title: string, column: string, end: ColumnEnd, lane?: string) =>
+    requestJson<{ id: string }>("POST", "/api/tasks", { title, column, end, ...(lane ? { lane } : {}) }),
   renameTask: (taskId: string, title: string) => requestJson("PATCH", taskPath(taskId), { title }),
   setTaskTags: (taskId: string, tags: string[]) => requestJson("PATCH", taskPath(taskId), { tags }),
   moveTask: (taskId: string, column: string, index: number) =>
     requestJson("POST", `${taskPath(taskId)}/move`, { column, index }),
-  moveTasks: (taskIds: string[], column: string, index: number) =>
-    requestJson("POST", "/api/tasks/move", { ids: taskIds, column, index }),
+  /** `lane`: the swimlane the cards move to; undefined keeps each in its own. */
+  moveTasks: (taskIds: string[], column: string, index: number, lane?: string) =>
+    requestJson("POST", "/api/tasks/move", { ids: taskIds, column, index, ...(lane ? { lane } : {}) }),
+  addLane: (label: string) => requestJson<BoardLane>("POST", "/api/lanes", { label }),
+  renameLane: (laneId: string, label: string) => requestJson("PATCH", `/api/lanes/${encodeURIComponent(laneId)}`, { label }),
+  reorderLanes: (ids: string[]) => requestJson("PUT", "/api/lanes/order", { ids }),
+  removeLane: (laneId: string) => requestJson("DELETE", `/api/lanes/${encodeURIComponent(laneId)}`),
   readNotes: (taskId: string) => requestJson<{ notes: string }>("GET", `${taskPath(taskId)}/notes`),
   writeNotes: (taskId: string, notes: string) => requestJson("PUT", `${taskPath(taskId)}/notes`, { notes }),
   startRun: (taskId: string, agent: StartableAgent, prompt?: string) =>

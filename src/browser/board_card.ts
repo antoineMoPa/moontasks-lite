@@ -98,7 +98,7 @@ function renderStartButton(task: TaskCardView, actions: BoardActions): HTMLEleme
 
 /** The ids of the cards the card's column shows, top to bottom: what the eye sees between two. */
 function listShownCardIdsOfColumn(card: HTMLElement): string[] {
-  const list = card.closest<HTMLElement>(".card-list");
+  const list = card.closest<HTMLElement>(".card-window");
   return list ? listWindowTaskIds(list) : [];
 }
 

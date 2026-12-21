@@ -14,8 +14,17 @@ export interface BoardColumn {
   [unknownField: string]: unknown;
 }
 
+/** A swimlane: a row across the columns. A card names its lane in its metadata's `lane`. */
+export interface BoardLane {
+  id: string;
+  label: string;
+  [unknownField: string]: unknown;
+}
+
 export interface BoardConfig {
   columns: BoardColumn[];
+  /** Swimlanes, top to bottom. Absent: the one default lane (src/lanes.ts). */
+  lanes?: BoardLane[];
   [unknownField: string]: unknown;
 }
 
@@ -46,6 +55,8 @@ export interface TaskMetadata {
   entered_column_at_unix?: number;
   position?: number;
   tags?: string[];
+  /** The id of the swimlane the card sits in; absent: the board's default lane. */
+  lane?: string;
   remote_task_tracker_url?: string;
   resources?: TaskResource[];
   appears_on?: string;
@@ -102,6 +113,8 @@ export interface TaskCardView {
   id: string;
   title: string;
   column: string;
+  /** The swimlane it sits in, always one of the board's. */
+  lane: string;
   position: number;
   tags: string[];
   notesPreview: string;
@@ -125,6 +138,8 @@ export interface BoardView {
   repoName: string;
   repoPath: string;
   columns: BoardColumn[];
+  /** The board's swimlanes, top to bottom: at least the default lane. */
+  lanes: BoardLane[];
   tasks: TaskCardView[];
   boardTask: BoardTaskView | null;
   hooks: BoardHooks;

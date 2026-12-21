@@ -112,6 +112,13 @@ function holdRefreshUntilBoardInputLetsGo(): void {
   }, 500);
 }
 
+/** The repo's name in the top bar opens its home page; without a remote it is plain text. */
+function showRepoLink({ repoPath, repoWebUrl }: BoardView): void {
+  if (repoWebUrl) repoName.setAttribute("href", repoWebUrl);
+  else repoName.removeAttribute("href");
+  repoName.title = repoWebUrl ? `${repoPath}\nOpen ${repoWebUrl}` : repoPath;
+}
+
 async function refreshBoard(): Promise<void> {
   // A drag in progress keeps the board it started on; the drop refreshes it.
   if (viewState.draggingTaskIds || viewState.draggingColumnId) {
@@ -130,7 +137,7 @@ async function refreshBoard(): Promise<void> {
     return;
   }
   repoName.textContent = board.repoName;
-  repoName.title = board.repoPath;
+  showRepoLink(board);
   document.title = `${board.repoName} · moontasks`;
   renderBoardView(boardElement, board, viewState, actions);
   closeTabsOfRemovedRuns(board);

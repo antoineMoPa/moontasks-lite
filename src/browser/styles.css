@@ -16,7 +16,8 @@ a { color: var(--accent); }
 
 /* moon's menu bar row: header_bg, 8×3 margin, no line under it. */
 .top-bar { display: flex; align-items: center; gap: 12px; padding: 3px 8px; background: var(--fr-bg); }
-.repo-name { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.repo-name { color: var(--dim); font-size: 12px; white-space: nowrap; text-decoration: none; }
+.repo-name[href]:hover { color: var(--accent); text-decoration: underline; }
 .filter { flex: 1; max-width: 520px; margin-left: auto; background: #0c0e12; border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; font-size: 12.5px; outline: none; }
 .filter:focus { border-color: var(--accent); }
 /* moon's widgets::small_button (theme.rs dark): egui button, control_bg fill, line stroke, 4px corners, 7×3 padding, 20 tall, 11px text.

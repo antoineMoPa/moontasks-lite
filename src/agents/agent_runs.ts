@@ -201,7 +201,8 @@ export class AgentRuns {
     const resources = readTaskMetadata(this.repoPath, taskId)?.resources ?? [];
     return this.describeTaskRuns(resources)
       .filter((run) => run.kind === "agent" && run.state === "running_here" && run.terminalId)
-      .map((run) => ({ terminalId: run.terminalId!, name: run.name }));
+      .map((run) => ({ terminalId: run.terminalId!, name: run.name }))
+      .reverse();
   }
 
   stopTerminal(terminalId: string): void {
@@ -234,7 +235,7 @@ export class AgentRuns {
     }
   }
 
-  /** Runs and shells of a task, files left out, newest first. */
+  /** Runs and shells of a task, files left out, in the order they were started, as moon lists them. */
   describeTaskRuns(resources: TaskResource[]): RunView[] {
     return resources
       .filter((resource) => resource.kind === "agent" || resource.kind === "shell")
@@ -257,7 +258,7 @@ export class AgentRuns {
           startedByHook: typeof resource.started_by_hook === "string" ? resource.started_by_hook : null,
         };
       })
-      .sort((a, b) => b.startedAtUnix - a.startedAtUnix);
+      .sort((a, b) => a.startedAtUnix - b.startedAtUnix);
   }
 
   /** Here when this server holds its shell; elsewhere when another live process owns it. */

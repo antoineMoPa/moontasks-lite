@@ -208,6 +208,7 @@ export function describeDecoyBoard(): BoardView {
   return {
     repoName: DECOY_REPO_NAME,
     repoPath: DECOY_REPO_PATH,
+    repoWebUrl: null,
     columns,
     lanes: [createDefaultLane()],
     tasks: cards,

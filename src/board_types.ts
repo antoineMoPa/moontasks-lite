@@ -137,6 +137,8 @@ export interface BoardTaskView {
 export interface BoardView {
   repoName: string;
   repoPath: string;
+  /** The repo's home page on its host (its origin remote), null without one. */
+  repoWebUrl: string | null;
   columns: BoardColumn[];
   /** The board's swimlanes, top to bottom: at least the default lane. */
   lanes: BoardLane[];

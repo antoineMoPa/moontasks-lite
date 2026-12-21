@@ -32,7 +32,8 @@ export function describePullRequestUrl(webUrl: string, number: string): string {
   return /gitlab/i.test(new URL(webUrl).hostname) ? `${webUrl}/-/merge_requests/${number}` : `${webUrl}/pull/${number}`;
 }
 
-function readRemoteWebUrl(repoPath: string): string | null {
+/** The repo's home page on its host, from its origin remote. */
+export function readRemoteWebUrl(repoPath: string): string | null {
   const cached = remoteWebUrls.get(repoPath);
   if (cached && Date.now() - cached.readAtMs < REMOTE_CACHE_MS) return cached.url;
   const remote = readGitOrNull(repoPath, ["remote", "get-url", "origin"]);

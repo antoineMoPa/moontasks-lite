@@ -8,7 +8,7 @@ import { readBoardConfig } from "../store/board_file.js";
 import { readBoardLanes } from "../store/board_lanes.js";
 import { findLaneOfTask } from "../lanes.js";
 import { listReviews } from "../store/reviews.js";
-import { findPullRequestUrl } from "../review/review_links.js";
+import { findPullRequestUrl, readRemoteWebUrl } from "../review/review_links.js";
 import { BOARD_TASK_ID, listCardTasks, readTaskNotes } from "../store/task_folders.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
 import { readBoardHooks } from "../hooks/hook_store.js";
@@ -51,6 +51,7 @@ export function readBoardSnapshot(repoPath: string, runs: AgentRuns): BoardView 
   return {
     repoName: basename(repoPath),
     repoPath,
+    repoWebUrl: readRemoteWebUrl(repoPath),
     columns: board.columns,
     lanes,
     tasks: arrangeSortedColumns(board.columns, tasks),

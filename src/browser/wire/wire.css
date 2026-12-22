@@ -8,7 +8,5 @@
 .wire-draft::placeholder { color: var(--ft-muted); opacity: .7; }
 .wire-send.quiet-button { color: var(--ft-accent); }
 .wire-send.quiet-button:disabled { color: var(--ft-muted); opacity: .5; cursor: default; }
-.wire-composer-note { font-size: 10.5px; white-space: pre-wrap; padding-top: 2px; }
-.wire-composer-note.muted { color: var(--ft-muted); }
-.wire-composer-note.warn { color: var(--ft-warn); }
+.wire-composer-note { font-size: 10.5px; white-space: pre-wrap; padding-top: 2px; color: var(--ft-warn); }
 .wire-composer-note.hidden { display: none; }

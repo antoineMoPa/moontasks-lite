@@ -18,9 +18,7 @@ export function canSendDraft(draft: string, sending: boolean, workingAgents: num
   return !sending && draft.trim() !== "" && workingAgents !== 0;
 }
 
-/** moon writes this in its Messages: `you → @a, @b: line`, and names who it did not reach. */
-export function describeSentLine(told: WireToldResult, sent: string): string {
-  const handles = told.told.map((handle) => `@${handle}`).join(", ");
-  const said = `you → ${handles}: ${sent}`;
-  return told.untold.length ? `${said} - the line did not reach ${told.untold.join("; ")}` : said;
+/** Names who the line did not reach; `null` when it reached everyone, as the wire above already shows the line. */
+export function describeUnreachedAgents(told: WireToldResult): string | null {
+  return told.untold.length ? `the line did not reach ${told.untold.join("; ")}` : null;
 }

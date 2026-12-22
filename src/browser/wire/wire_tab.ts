@@ -11,7 +11,7 @@ import { FileTreeView, sharedFileTree } from "../files/file_tree.js";
 import { createQuietButton } from "../files/passphrase_ask.js";
 import type { FramesLayout, Id } from "../frames/frames_layout.js";
 import type { FramePane, FramesView } from "../frames/frames_view.js";
-import { describeRecipients, describeSentLine, canSendDraft, type WireToldResult } from "./wire_words.js";
+import { describeRecipients, describeUnreachedAgents, canSendDraft, type WireToldResult } from "./wire_words.js";
 import { wireApi } from "./wire_api.js";
 import "../files/files.css";
 import "./wire.css";
@@ -190,9 +190,9 @@ class WireTab {
     try {
       const told: WireToldResult = await wireApi.broadcastOnWire(sent);
       if (this.draft.value.trim() === sent) this.draft.value = "";
-      this.showComposerNote(describeSentLine(told, sent), told.untold.length ? "warn" : "muted");
+      this.showComposerNote(describeUnreachedAgents(told));
     } catch (error) {
-      this.showComposerNote(`not sent: ${error instanceof Error ? error.message : String(error)}`, "warn");
+      this.showComposerNote(`not sent: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.sending = false;
       this.draft.focus();
@@ -202,9 +202,9 @@ class WireTab {
     }
   }
 
-  private showComposerNote(text: string | null, kind: "muted" | "warn" = "muted"): void {
+  private showComposerNote(text: string | null): void {
     this.composerNote.textContent = text ?? "";
-    this.composerNote.className = `wire-composer-note ${kind}${text ? "" : " hidden"}`;
+    this.composerNote.className = `wire-composer-note${text ? "" : " hidden"}`;
   }
 
   private drawComposer(): void {

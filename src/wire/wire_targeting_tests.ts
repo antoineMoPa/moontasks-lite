@@ -28,7 +28,7 @@ test("only running agents of cards that are not done are working", () => {
   assert.deepEqual(listWorkingAgents(repo).map((agent) => agent.handle).sort(), ["fix-the-races", "waiting-its-turn"]);
 });
 
-test("a line is typed as it is to each working agent and kept signed by the person", async () => {
+test("a line is typed to each working agent as a user broadcast and kept signed by the person", async () => {
   const repo = createEmptyBoard();
   addCardWithAnAgent(repo, "Fix the races", "in_progress", process.pid);
   addCardWithAnAgent(repo, "Bing bong", "done", process.pid);
@@ -37,7 +37,7 @@ test("a line is typed as it is to each working agent and kept signed by the pers
     typed.push([agent.terminalId, line]);
   });
   assert.deepEqual(told, { told: ["fix-the-races"], untold: [] });
-  assert.deepEqual(typed, [["shell of Fix the races", "pull main before you continue"]]);
+  assert.deepEqual(typed, [["shell of Fix the races", "[user broadcast to all agents]: pull main before you continue"]]);
   assert.match(readKept(repo), / @you: pull main before you continue\n$/);
 });
 

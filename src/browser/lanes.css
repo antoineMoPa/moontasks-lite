@@ -22,9 +22,10 @@ body.lane-drag-on, body.lane-drag-on * { cursor: grabbing !important; user-selec
 .lane-peek { margin-left: 8px; font-size: 11px; letter-spacing: normal; }
 .lane-remove:hover { color: var(--red); }
 
-/* A lane scrolls by itself past most of the board's height (board_view.ts sets the height). */
-.lane-cells { display: flex; gap: 4px; max-height: var(--lane-max-height, 80vh); overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: auto; }
-.lane-cell { flex: 0 0 240px; width: 240px; max-width: 240px; min-width: 0; min-height: 40px; display: flex; flex-direction: column; gap: 7px; padding: 4px 4px 10px; transition: transform .18s ease; }
+/* Each column of a lane scrolls by itself past most of the board's height (board_view.ts sets the height). */
+.lane-cells { display: flex; gap: 4px; }
+.lane-cell { flex: 0 0 240px; width: 240px; max-width: 240px; min-width: 0; min-height: 40px; max-height: var(--lane-max-height, 80vh); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; display: flex; flex-direction: column; gap: 7px; padding: 4px 4px 10px; transition: transform .18s ease; }
+.lane-cell > * { flex-shrink: 0; }
 .lane-cell .add-card { opacity: 0; transition: opacity .15s; }
 .lane-cell:hover .add-card, .lane-cell .add-card:focus { opacity: 1; }
 

@@ -11,7 +11,7 @@ import { runWhenPointerIsUp } from "./pointer_hold.js";
 import type { RunTabPlace } from "./run_activity.js";
 import { renderBoardStrip } from "./hooks/hook_pills.js";
 import { updateHookEditor } from "./hooks/hook_editor.js";
-import { fitLanesToHeadings, LANE_MAX_SHARE, readLaneScrolls, renderLanesBoard, restoreLaneScrolls } from "./board_lanes_view.js";
+import { fitLanesToHeadings, LANE_MAX_SHARE, readLaneCellScrolls, renderLanesBoard, restoreLaneCellScrolls } from "./board_lanes_view.js";
 
 export { describeTagStyle, hueOfTag } from "./board_card.js";
 
@@ -61,10 +61,10 @@ export function renderBoardView(
   const scrollLeft = container.scrollLeft;
   const hoveredTaskId = container.querySelector<HTMLElement>(".card:hover, .card.hover-held")?.dataset.taskId;
   const scrollTop = container.scrollTop;
-  const laneScrolls = readLaneScrolls(container);
+  const cellScrolls = readLaneCellScrolls(container);
   container.classList.add("lanes-mode");
   container.replaceChildren(renderLanesBoard(board, state, actions));
-  restoreLaneScrolls(container, laneScrolls);
+  restoreLaneCellScrolls(container, cellScrolls);
   fitLanesToHeadings(container);
   renderBoardStripAbove(container, board, actions);
   updateHookEditor(board, actions);
@@ -175,7 +175,7 @@ function attachCardWindowUpdates(container: HTMLElement): void {
   container.dataset.cardWindows = "1";
   container.addEventListener("scroll", () => updateAllCardListWindows(container), { passive: true });
   new ResizeObserver(() => {
-    // A lane scrolls by itself past this height, so the next lane's bar stays in sight.
+    // A lane's columns scroll past this height, so the next lane's bar stays in sight.
     container.style.setProperty("--lane-max-height", `${Math.round(container.clientHeight * LANE_MAX_SHARE)}px`);
     updateAllCardListWindows(container);
   }).observe(container);
@@ -312,10 +312,10 @@ function lockWheelScrollToOneAxis(container: HTMLElement): void {
       container.scrollLeft += event.deltaX * scale;
       return;
     }
-    // A lane scrolls by itself until its end; past it, the board does.
-    const lane = (event.target as Element).closest<HTMLElement>(".lane-cells");
-    const canLaneScroll = lane && (event.deltaY > 0 ? lane.scrollTop + lane.clientHeight < lane.scrollHeight - 1 : lane.scrollTop > 0);
-    if (lane && canLaneScroll) lane.scrollTop += event.deltaY * scale;
+    // A lane's column scrolls by itself until its end; past it, the board does.
+    const cell = (event.target as Element).closest<HTMLElement>(".lane-cell");
+    const canCellScroll = cell && (event.deltaY > 0 ? cell.scrollTop + cell.clientHeight < cell.scrollHeight - 1 : cell.scrollTop > 0);
+    if (cell && canCellScroll) cell.scrollTop += event.deltaY * scale;
     else container.scrollTop += event.deltaY * scale;
   }, { passive: false });
 }

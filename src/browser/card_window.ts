@@ -14,15 +14,8 @@ export interface CardWindowItem {
   render(): HTMLElement;
 }
 
-/**
- * What scrolls a list's rows into view: the list itself (a column), or the board around it (a
- * swimlane's cell, as tall as its cards, under the board's own scroll).
- */
-export type CardWindowScroller = "list" | "board";
-
 interface CardListWindow {
   items: CardWindowItem[];
-  scroller: CardWindowScroller;
   topSpacer: HTMLElement;
   bottomSpacer: HTMLElement;
   /** The rows drawn now, by index. */
@@ -43,14 +36,14 @@ const measuredByGuess = new Map<number, { total: number; count: number }>();
 const listWindows = new WeakMap<HTMLElement, CardListWindow>();
 
 /** Give a card list its rows; nothing is drawn until `updateCardListWindow`, once it is on the page. */
-export function attachCardListWindow(list: HTMLElement, items: CardWindowItem[], scroller: CardWindowScroller = "list"): void {
+export function attachCardListWindow(list: HTMLElement, items: CardWindowItem[]): void {
   const topSpacer = createElement("div", { class: "card-spacer" });
   const bottomSpacer = createElement("div", { class: "card-spacer" });
   list.prepend(topSpacer, bottomSpacer);
   list.classList.add("card-window");
-  listWindows.set(list, { items, scroller, topSpacer, bottomSpacer, drawn: new Map() });
+  listWindows.set(list, { items, topSpacer, bottomSpacer, drawn: new Map() });
   sizeSpacers(list, listWindows.get(list)!, 0, 0);
-  if (scroller === "list") list.addEventListener("scroll", () => updateCardListWindow(list), { passive: true });
+  list.addEventListener("scroll", () => updateCardListWindow(list), { passive: true });
 }
 
 /** The tasks a list shows, drawn or scrolled away, top to bottom. */
@@ -116,7 +109,7 @@ function recordRowHeight(item: CardWindowItem, height: number): void {
 /** [first, end): the rows that cross the list's view, overscan included. */
 function findRowsInView(list: HTMLElement, listWindow: CardListWindow): [number, number] {
   const gap = findRowGap(list);
-  const [shownTop, shownBottom] = findShownSpan(list, listWindow);
+  const [shownTop, shownBottom] = findShownSpan(list);
   const viewTop = shownTop - OVERSCAN_PX;
   const viewBottom = shownBottom + OVERSCAN_PX;
   // Anything put above the rows (a new card's input) pushes them down.
@@ -131,15 +124,17 @@ function findRowsInView(list: HTMLElement, listWindow: CardListWindow): [number,
   return [first, listWindow.items.length];
 }
 
-/** The span of the list's content the person sees, from the content's top. */
-function findShownSpan(list: HTMLElement, listWindow: CardListWindow): [number, number] {
+/**
+ * The span of the list's content the person sees, from the content's top: what both the list's own
+ * scroll and the board around it let through.
+ */
+function findShownSpan(list: HTMLElement): [number, number] {
   const board = list.closest<HTMLElement>(".board");
-  if (listWindow.scroller === "list" || !board) return [list.scrollTop, list.scrollTop + list.clientHeight];
-  // A lane's cell shows what both its lane's scroll box and the board let through.
-  const listTop = list.getBoundingClientRect().top;
+  if (!board) return [list.scrollTop, list.scrollTop + list.clientHeight];
+  const listRect = list.getBoundingClientRect();
   const boardRect = board.getBoundingClientRect();
-  const boxRect = list.closest<HTMLElement>(".lane-cells")?.getBoundingClientRect() ?? boardRect;
-  return [Math.max(boardRect.top, boxRect.top) - listTop, Math.min(boardRect.bottom, boxRect.bottom) - listTop];
+  const contentTop = listRect.top - list.scrollTop;
+  return [Math.max(boardRect.top, listRect.top) - contentTop, Math.min(boardRect.bottom, listRect.bottom) - contentTop];
 }
 
 /** Draw rows [first, end) between the spacers. Whether the drawn rows stayed the same. */

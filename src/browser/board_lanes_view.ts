@@ -20,7 +20,7 @@ const LANE_FOLD_MS = 180;
 /** `draggingColumnId` while a lane is dragged: the board holds its refreshes for either. */
 const LANE_DRAG_MARK = "lane drag";
 
-/** The share of the board's height a lane takes at most before it scrolls by itself. */
+/** The share of the board's height a lane takes at most before its columns scroll, each by itself. */
 export const LANE_MAX_SHARE = 0.8;
 
 /**
@@ -37,19 +37,20 @@ export function fitLanesToHeadings(container: HTMLElement): void {
   root.style.width = `max(100%, ${extent}px)`;
 }
 
-/** Each lane's own scroll, by lane id, to put back once the board is drawn again. */
-export function readLaneScrolls(container: HTMLElement): Map<string, number> {
-  return new Map(
-    [...container.querySelectorAll<HTMLElement>(".lane-row")].map((row) => [row.dataset.lane ?? "", row.querySelector(".lane-cells")?.scrollTop ?? 0]),
-  );
+/** Each lane's columns' own scrolls, by `nameLaneCell`, to put back once the board is drawn again. */
+export function readLaneCellScrolls(container: HTMLElement): Map<string, number> {
+  return new Map([...container.querySelectorAll<HTMLElement>(".lane-cell")].map((cell) => [nameLaneCell(cell), cell.scrollTop]));
 }
 
-export function restoreLaneScrolls(container: HTMLElement, scrolls: Map<string, number>): void {
-  for (const row of container.querySelectorAll<HTMLElement>(".lane-row")) {
-    const cells = row.querySelector<HTMLElement>(".lane-cells");
-    const top = scrolls.get(row.dataset.lane ?? "");
-    if (cells && top) cells.scrollTop = top;
+export function restoreLaneCellScrolls(container: HTMLElement, scrolls: Map<string, number>): void {
+  for (const cell of container.querySelectorAll<HTMLElement>(".lane-cell")) {
+    const top = scrolls.get(nameLaneCell(cell));
+    if (top) cell.scrollTop = top;
   }
+}
+
+function nameLaneCell(cell: HTMLElement): string {
+  return JSON.stringify([cell.dataset.lane, cell.dataset.columnId]);
 }
 
 /** A lane just added: its row fades in on the next draw. */
@@ -59,10 +60,10 @@ export function renderLanesBoard(board: BoardView, state: BoardViewState, action
   const root = createElement("div", { class: "lanes-board" });
   const redraw = () => {
     const container = root.closest<HTMLElement>(".board");
-    const laneScrolls = container ? readLaneScrolls(container) : new Map<string, number>();
+    const cellScrolls = container ? readLaneCellScrolls(container) : new Map<string, number>();
     root.replaceWith(renderLanesBoard(board, state, actions));
     if (!container) return;
-    restoreLaneScrolls(container, laneScrolls);
+    restoreLaneCellScrolls(container, cellScrolls);
     fitLanesToHeadings(container);
     updateAllCardListWindows(container);
   };
@@ -162,13 +163,8 @@ function renderLaneRow(options: LaneRowOptions): HTMLElement {
   row.dataset.lane = lane.id;
   row.append(renderLaneBar(options, row, isCollapsed));
   if (isCollapsed) return row;
-  // The lane's own scroll box: a long lane stops short of the board's height.
   const cells = createElement("div", { class: "lane-cells" });
   for (const column of board.columns) cells.append(renderLaneCell(board, column, lane, cards, shown, state, actions));
-  cells.addEventListener("scroll", () => {
-    const container = cells.closest<HTMLElement>(".board");
-    if (container) updateAllCardListWindows(container);
-  }, { passive: true });
   row.append(cells);
   return row;
 }
@@ -231,7 +227,7 @@ function renderLaneCell(
   cell.dataset.lane = lane.id;
   // Only the cards the board shows are drawn: a long DONE stays quick.
   const cellCards = shown.filter((each) => each.column === column.id);
-  attachCardListWindow(cell, listColumnRows(board, column, cellCards, state, actions), "board");
+  attachCardListWindow(cell, listColumnRows(board, column, cellCards, state, actions));
   const hidden = laneCards.filter((task) => task.column === column.id).length - cellCards.length;
   if (hidden > 0) cell.append(createElement("div", { class: "column-note" }, `${hidden} hidden by the filter`));
   const add = createElement("button", { class: "add-card", title: "new task here" }, "+");

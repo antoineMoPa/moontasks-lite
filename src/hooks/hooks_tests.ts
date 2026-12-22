@@ -3,14 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentRuns } from "../agents/agent_runs.js";
-import type { PtyRegistry, PtySession } from "../agents/pty_sessions.js";
+import { AgentRuns } from "../agents/agent_runs.js";
+import type { PtyLaunch, PtyRegistry, PtySession } from "../agents/pty_sessions.js";
 import { stripTerminalCodes } from "../agents/pty_sessions.js";
-import type { HookStart, Schedule, StartedRun } from "../board_types.js";
+import type { HookStart, Schedule, StartedRun, TaskResource } from "../board_types.js";
 import { findTasksRoot } from "../store/board_file.js";
 import { BOARD_TASK_ID, createTaskFolder, moveTaskToColumn } from "../store/task_folders.js";
 import { readTaskMetadata, updateTaskMetadata } from "../store/task_metadata.js";
 import { findDueSlot, readLocalNow } from "./hook_clock.js";
+import { RUNS_KEPT_PER_HOOK } from "./hook_run_limit.js";
 import { HookRunner } from "./hook_runner.js";
 import { runHookNow, saveHook } from "./hook_routes.js";
 import { claimHookFiring, findHooksDir, readBoardHooks } from "./hook_store.js";
@@ -254,4 +255,83 @@ test("an unreadable hook file is listed, not fired", () => {
   assert.equal(claimHookFiring(repo, "x"), true);
   assert.equal(claimHookFiring(repo, "x"), false);
   assert.deepEqual(readBoardHooks(repo).unreadable, ['todo.md: start: "???" is not one of claude, codex, opencode, pi, minerve, shell, nor the name of a harness']);
+});
+
+test("a prompt that starts with a dash reaches the agent as its message, not as an option", () => {
+  const repo = mkdtempSync(join(tmpdir(), "moontasks-lite-hooks-"));
+  mkdirSync(findTasksRoot(repo), { recursive: true });
+  const id = createTaskFolder(repo, "a", "todo", "top");
+  const launches: PtyLaunch[] = [];
+  const ptys = {
+    startSession(launch: PtyLaunch) { launches.push(launch); return { id: `terminal-${launches.length}` }; },
+    redrawBoardWhenQuiet() {},
+  } as unknown as PtyRegistry;
+  const runs = new AgentRuns(repo, ptys);
+  const prompt = "- only if my laptop is plugged\n- check slack";
+  runs.startHookRun(id, "claude", null, "TODO", prompt);
+  runs.startHookRun(id, "codex", null, "TODO", prompt);
+  runs.startRunOnTask(id, "claude", prompt);
+  runs.startRepoAgent("claude", prompt, repo);
+  assert.equal(launches.length, 4);
+  for (const launch of launches) assert.deepEqual(launch.args.slice(-2), ["--", prompt]);
+  runs.startHookRun(id, "claude", null, "TODO", " ");
+  assert.ok(!launches[4]!.args.includes("--"), "no prompt, nothing to mark");
+});
+
+test("resuming a run notes when, so its hook counts it as used", async () => {
+  const { repo } = createStubBoard();
+  const id = createTaskFolder(repo, "a", "todo", "top");
+  updateTaskMetadata(repo, id, (metadata) => {
+    metadata.resources = [{ id: "run", kind: "agent", agent: "claude", name: "claude - 1", started_at_unix: 1, started_by_hook: "TODO" }];
+  });
+  const ptys = { startSession: () => ({ id: "terminal-new" }), redrawBoardWhenQuiet() {}, isSessionRunning: () => false } as unknown as PtyRegistry;
+  await new AgentRuns(repo, ptys).resumeRunOfTask(id, "run");
+  const run = readTaskMetadata(repo, id)!.resources![0]!;
+  assert.equal(run.started_at_unix, 1);
+  assert.ok(run.last_resumed_at_unix! > 1);
+});
+
+test("a hook keeps its most recently used runs, on any card, and forgets the rest with their outputs", () => {
+  const repo = mkdtempSync(join(tmpdir(), "moontasks-lite-hooks-"));
+  mkdirSync(findTasksRoot(repo), { recursive: true });
+  const a = createTaskFolder(repo, "a", "todo", "top");
+  const b = createTaskFolder(repo, "b", "done", "top");
+  const outputs = join(findHooksDir(repo), "outputs");
+  mkdirSync(outputs, { recursive: true });
+  const makeRun = (id: string, startedAt: number, more: Partial<TaskResource> = {}): TaskResource => {
+    writeFileSync(join(outputs, `${id}.txt`), id);
+    return { id, kind: "agent", agent: "claude", name: `claude - ${startedAt}`, started_at_unix: startedAt, started_by_hook: "TODO", ...more };
+  };
+  updateTaskMetadata(repo, a, (metadata) => {
+    metadata.resources = [
+      makeRun("resumed", 1, { last_resumed_at_unix: 1000 }),
+      makeRun("going", 2, { terminal_id: "terminal-going" }),
+      makeRun("other-hook", 3, { started_by_hook: "DONE" }),
+      makeRun("by-hand", 4, { started_by_hook: undefined }),
+      ...Array.from({ length: 20 }, (_, index) => makeRun(`a-${index}`, 10 + index)),
+    ];
+  });
+  updateTaskMetadata(repo, b, (metadata) => {
+    metadata.resources = Array.from({ length: 20 }, (_, index) => makeRun(`b-${index}`, 40 + index));
+  });
+  writeFileSync(join(outputs, "shell.json"), JSON.stringify({ id: "shell", task_id: a, task_title: "a", name: "shell", hook_label: "TODO", started_at_unix: 5 }));
+  const running = new Set(["terminal-going"]);
+  const ptys = {
+    startSession() { running.add("terminal-new"); return { id: "terminal-new" }; },
+    redrawBoardWhenQuiet() {},
+    isSessionRunning: (id: string) => running.has(id),
+  } as unknown as PtyRegistry;
+  const runner = new HookRunner(repo, new AgentRuns(repo, ptys), ptys, { checksNetwork: false });
+  const { runId } = runHookNow(repo, runner, { kind: "column", hook: { column: "todo", start: "claude", harness: null, prompt: "" }, task: a });
+
+  const runsOnA = readTaskMetadata(repo, a)!.resources!;
+  const kept = [...runsOnA, ...readTaskMetadata(repo, b)!.resources!].filter((run) => run.started_by_hook === "TODO").map((run) => run.id);
+  // The new run, the one going, the one resumed lately, all 20 of b's, and the newest 9 of a's.
+  assert.equal(kept.length, RUNS_KEPT_PER_HOOK);
+  assert.deepEqual(kept.filter((id) => !id.startsWith("b-")), ["resumed", "going", ...Array.from({ length: 9 }, (_, index) => `a-${11 + index}`), runId]);
+  assert.ok(runsOnA.some((run) => run.id === "other-hook") && runsOnA.some((run) => run.id === "by-hand"), "only this hook's runs go");
+  assert.equal(existsSync(join(outputs, "a-10.txt")), false);
+  assert.equal(existsSync(join(outputs, "shell.json")), false);
+  assert.equal(existsSync(join(outputs, "a-11.txt")), true);
+  assert.equal(runsOnA.at(-1)!.name, "claude - 30", "numbered past the runs that are left");
 });

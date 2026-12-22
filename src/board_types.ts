@@ -42,6 +42,8 @@ export interface TaskResource {
   agent_session_id?: string | null;
   name?: string;
   started_at_unix: number;
+  /** When it was last resumed, if ever: a hook keeps its most recently used runs. */
+  last_resumed_at_unix?: number;
   /** The column heading or schedule name of the hook that started it, as moon writes it. */
   started_by_hook?: string;
   [unknownField: string]: unknown;

@@ -52,14 +52,12 @@ export class AgentRuns {
     if (!metadata) throw new UserError(`no task ${taskId}`);
     const runId = randomUUID();
     const sessionId = agent === "claude" ? randomUUID() : null;
-    const sameKindCount = (metadata.resources ?? []).filter((resource) =>
-      agent === "shell" ? resource.kind === "shell" : resource.agent === agent,
-    ).length;
+    const runNumber = pickNextRunNumber(metadata.resources ?? [], agent);
     const brief =
       agent === "shell"
         ? null
         : this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
-    const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief!, describeLiteMcpServer()), ...(prompt ? [prompt] : [])];
+    const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief!, describeLiteMcpServer()), ...buildPromptArgs(prompt)];
     const launch = this.buildLaunch(taskId, agent, args);
     if (opensIn === "task_folder") launch.cwd = findTaskDir(this.repoPath, taskId);
     const session = this.ptys.startSession(launch);
@@ -75,7 +73,7 @@ export class AgentRuns {
       terminal_id: session.id,
       terminal_owner: process.pid,
       agent_session_id: sessionId,
-      name: `${agent} - ${sameKindCount + 1}`,
+      name: `${agent} - ${runNumber}`,
       started_at_unix: nowUnix(),
     });
     return { runId, terminalId: session.id };
@@ -95,9 +93,7 @@ export class AgentRuns {
     if (!metadata) throw new UserError(`no task ${taskId}`);
     const runId = randomUUID();
     const sessionId = start === "claude" ? randomUUID() : null;
-    const sameKindCount = (metadata.resources ?? []).filter((resource) =>
-      start === "shell" ? resource.kind === "shell" : resource.agent === start,
-    ).length;
+    const runNumber = pickNextRunNumber(metadata.resources ?? [], start);
     let args: string[] = [];
     if (start !== "shell") {
       const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
@@ -105,7 +101,7 @@ export class AgentRuns {
       // moon starts claude so it asks for a person through the terminal: how a hook's run is
       // seen to be done.
       if (start === "claude") args.push("--settings", CLAUDE_NOTIFY_THROUGH_THE_TERMINAL);
-      if (prompt.trim()) args.push(prompt);
+      args.push(...buildPromptArgs(prompt));
     }
     const session = this.ptys.startSession(this.buildLaunch(taskId, start, args));
     if (start === "shell") {
@@ -119,7 +115,7 @@ export class AgentRuns {
       terminal_id: session.id,
       terminal_owner: process.pid,
       agent_session_id: sessionId,
-      name: `${title === "board" ? "board " : ""}${start} - ${sameKindCount + 1}`,
+      name: `${title === "board" ? "board " : ""}${start} - ${runNumber}`,
       started_at_unix: nowUnix(),
       started_by_hook: label,
     });
@@ -149,8 +145,8 @@ export class AgentRuns {
     Object.assign(env, { TERM: "xterm-256color", COLORTERM: "truecolor", MOONTASKS_REPO: this.repoPath });
     const shell = process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash");
     const launch: PtyLaunch = process.platform === "win32"
-      ? { file: `${agent}.cmd`, args: [prompt], cwd, env }
-      : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, prompt], cwd, env };
+      ? { file: `${agent}.cmd`, args: buildPromptArgs(prompt), cwd, env }
+      : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, ...buildPromptArgs(prompt)], cwd, env };
     const session = this.ptys.startSession(launch);
     this.ptys.redrawBoardWhenQuiet(session);
     return { terminalId: session.id };
@@ -179,6 +175,7 @@ export class AgentRuns {
     updateResourceOfTask(this.repoPath, taskId, runId, (resource) => {
       resource.terminal_id = session.id;
       resource.terminal_owner = process.pid;
+      resource.last_resumed_at_unix = nowUnix();
     });
     return { runId, terminalId: session.id };
   }
@@ -323,6 +320,18 @@ export function buildAgentStartArgs(
     return [...(sessionId ? ["--session-id", sessionId] : []), ...buildClaudeMcpArgs(mcpServer), "--append-system-prompt", brief];
   }
   return [...buildCodexMcpArgs(mcpServer), "-c", `developer_instructions=${JSON.stringify(brief)}`];
+}
+
+/** The number in a new run's name: past every one in use, as old runs of a hook are forgotten. */
+export function pickNextRunNumber(resources: TaskResource[], agent: StartableAgent): number {
+  const sameKind = resources.filter((resource) => (agent === "shell" ? resource.kind === "shell" : resource.agent === agent));
+  const named = sameKind.map((resource) => Number(new RegExp(`^(?:board )?${agent} - (\\d+)$`).exec(resource.name ?? "")?.[1] ?? 0));
+  return Math.max(sameKind.length, ...named) + 1;
+}
+
+/** The first message, last on the line. After `--`, so one that starts with "-" (a list) is no option. */
+export function buildPromptArgs(prompt: string | undefined): string[] {
+  return prompt?.trim() ? ["--", prompt] : [];
 }
 
 function buildClaudeMcpArgs(mcpServer: LiteMcpServer | null): string[] {

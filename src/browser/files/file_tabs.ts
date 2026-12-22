@@ -41,10 +41,12 @@ export function installFileTabs(host: FileTabsHost): void {
   const openFileTab = (path: string, line?: number, workLogStamp?: string, editing = false) => {
     const open = tabs.find((tab) => tab.path === path);
     if (open && host.layout.panes.has(open.paneId)) {
+      // To the front first: a tab in the back is hidden, and its editor can take no focus or scroll.
+      host.frames.focusFramePane(open.paneId);
       if (line) open.view.revealLine(line);
       if (workLogStamp) open.view.addWorkLogEntry(workLogStamp);
       if (editing) open.view.openForEditing();
-      return host.frames.focusFramePane(open.paneId);
+      return;
     }
     const tab: FileTab = { path, paneId: 0, view: null as unknown as FileView };
     tab.view = new FileView(path, {

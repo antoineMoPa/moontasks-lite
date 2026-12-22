@@ -16,6 +16,7 @@ import { readBoardConfig } from "../store/board_file.js";
 import { findTaskDir, readTaskMetadata, updateTaskMetadata } from "../store/task_metadata.js";
 import { BOARD_TASK_ID, ensureBoardTask, listCardTasks, readTaskNotes } from "../store/task_folders.js";
 import { fillPlaceholders } from "./hook_words.js";
+import { forgetOldRunsOfHook } from "./hook_run_limit.js";
 import { findDueSlot, nameScheduleClaim, readLocalNow } from "./hook_clock.js";
 import {
   claimHookFiring,
@@ -209,6 +210,12 @@ export class HookRunner {
       started = this.runs.startHookRun(taskId, start, harness, label, prompt);
     } catch (error) {
       throw new Error(`starting ${label}'s run: ${describeError(error)}`);
+    }
+    try {
+      forgetOldRunsOfHook(this.repoPath, this.runs, label);
+    } catch (error) {
+      // The run has started: failing to tidy up after older ones is no failure of it.
+      writeHookLogLine(this.repoPath, `could not forget ${label}'s old runs: ${describeError(error)}`);
     }
     pruneOutputs(findOutputsDir(this.repoPath));
     // Only an agent that says it is done is closed: claude. A shell and codex end by themselves.

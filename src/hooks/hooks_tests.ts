@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AgentRuns } from "../agents/agent_runs.js";
+import { AgentRuns, buildClaudeHookRunSettings } from "../agents/agent_runs.js";
 import type { PtyLaunch, PtyRegistry, PtySession } from "../agents/pty_sessions.js";
 import { stripTerminalCodes } from "../agents/pty_sessions.js";
 import type { HookStart, Schedule, StartedRun, TaskResource } from "../board_types.js";
@@ -14,7 +15,7 @@ import { findDueSlot, readLocalNow } from "./hook_clock.js";
 import { RUNS_KEPT_PER_HOOK } from "./hook_run_limit.js";
 import { HookRunner } from "./hook_runner.js";
 import { runHookNow, saveHook } from "./hook_routes.js";
-import { claimHookFiring, findHooksDir, readBoardHooks } from "./hook_store.js";
+import { claimHookFiring, findHooksDir, prepareIdleMarkerPath, readBoardHooks } from "./hook_store.js";
 import {
   carryTimeOver,
   describeSchedulePill,
@@ -84,7 +85,6 @@ test("the screen text of a run loses its escape codes", () => {
 interface StubSession {
   isRunning: boolean;
   wasTypedIntoByPerson: boolean;
-  lastNotification: string | null;
   stopped: boolean;
   stopProcess(): void;
   readPlainOutput(): string;
@@ -110,7 +110,6 @@ function createStubBoard(options: { failing?: boolean } = {}) {
       sessions.set(terminalId, {
         isRunning: true,
         wasTypedIntoByPerson: false,
-        lastNotification: null,
         stopped: false,
         stopProcess() { this.stopped = true; this.isRunning = false; },
         readPlainOutput: () => `output of ${terminalId}`,
@@ -239,14 +238,25 @@ test("a claude run a hook started closes once it waits to be typed at, unless a 
   runHookNow(repo, runner, { kind: "column", hook: { column: "todo", start: "claude", harness: null, prompt: "" }, task: a });
   runHookNow(repo, runner, { kind: "column", hook: { column: "todo", start: "claude", harness: null, prompt: "" }, task: a });
   const [untouched, typedInto] = [sessions.get("terminal-1")!, sessions.get("terminal-2")!];
-  untouched.lastNotification = typedInto.lastNotification = "claude: Claude is waiting for your input";
   typedInto.wasTypedIntoByPerson = true;
   writeColumnHook(repo, "done", "x");
+  await runner.lookAtBoard();
+  assert.equal(untouched.stopped, false, "a run still at work stays open");
+  for (const runId of ["run-1", "run-2"]) writeFileSync(prepareIdleMarkerPath(repo, runId), "");
   await runner.lookAtBoard();
   assert.equal(untouched.stopped, true);
   assert.equal(typedInto.stopped, false);
   assert.match(readLog(), new RegExp(`TODO: done on ${a}, its run is in past sessions`));
   assert.equal(readFileSync(join(findHooksDir(repo), "outputs", "run-1.txt"), "utf8"), "output of terminal-1");
+});
+
+test("a hook's claude is told to make its idle marker, whatever its path holds", () => {
+  const folder = mkdtempSync(join(tmpdir(), "moontasks-lite-it's idle-"));
+  const marker = prepareIdleMarkerPath(folder, "run-1");
+  const [idle] = JSON.parse(buildClaudeHookRunSettings(marker)).hooks.Notification;
+  assert.equal(idle.matcher, "idle_prompt");
+  execFileSync("/bin/sh", ["-c", idle.hooks[0].command]);
+  assert.ok(existsSync(marker));
 });
 
 test("an unreadable hook file is listed, not fired", () => {

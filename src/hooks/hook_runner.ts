@@ -7,7 +7,7 @@
 // another lite), this one only watches. Of those that may fire, a claim file under `.fired/`
 // decides which one does. While the machine is offline, no look is taken.
 
-import { writeFileSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { HOOK_RUNS_IN_A_ROW_CAP, type BoardHooks, type ColumnHook, type Schedule, type StartedRun } from "../board_types.js";
 import type { AgentRuns } from "../agents/agent_runs.js";
@@ -22,6 +22,7 @@ import {
   claimHookFiring,
   describeError,
   ensurePlainFileName,
+  findIdleMarkerPath,
   findOutputsDir,
   hasColumnHooks,
   hasSchedules,
@@ -39,8 +40,6 @@ const CLAIMS_SWEPT_EVERY_MS = 60 * 60 * 1000;
 const OUTPUTS_KEPT = 200;
 /** What `{from}` says of a card made and moved between two looks. */
 const NEW_CARD_FROM = "a new card";
-/** What claude's notification ends with when it has finished its turn (moon's WAITING_TO_BE_TYPED_AT). */
-const CLAUDE_WAITING_TO_BE_TYPED_AT = "Claude is waiting for your input";
 
 interface CardPlace {
   column: string;
@@ -262,8 +261,10 @@ export class HookRunner {
     for (const [terminalId, run] of this.openRuns) {
       const session = this.ptys.findSession(terminalId);
       if (!session?.isRunning || !run.closesWhenDone) continue;
-      if (session.wasTypedIntoByPerson || !session.lastNotification?.endsWith(CLAUDE_WAITING_TO_BE_TYPED_AT)) continue;
+      const idleMarker = findIdleMarkerPath(this.repoPath, run.runId);
+      if (session.wasTypedIntoByPerson || !existsSync(idleMarker)) continue;
       run.closesWhenDone = false;
+      rmSync(idleMarker, { force: true });
       session.stopProcess();
       writeHookLogLine(this.repoPath, `${run.hookLabel}: done on ${run.taskId}, its run is in past sessions`);
     }

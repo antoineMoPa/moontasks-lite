@@ -22,6 +22,7 @@ import {
   removeResourceOfTask,
 } from "../store/task_metadata.js";
 import { BOARD_TASK_ID, ensureBoardTask } from "../store/task_folders.js";
+import { prepareIdleMarkerPath } from "../hooks/hook_store.js";
 import { ensureAgentDocs, writeBoardTaskBrief, writeTaskBrief } from "./agent_docs.js";
 import {
   describeClaudeMcpConfig,
@@ -98,9 +99,7 @@ export class AgentRuns {
     if (start !== "shell") {
       const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
       args = buildAgentStartArgs(start, sessionId, brief, describeLiteMcpServer());
-      // moon starts claude so it asks for a person through the terminal: how a hook's run is
-      // seen to be done.
-      if (start === "claude") args.push("--settings", CLAUDE_NOTIFY_THROUGH_THE_TERMINAL);
+      if (start === "claude") args.push("--settings", buildClaudeHookRunSettings(prepareIdleMarkerPath(this.repoPath, runId)));
       args.push(...buildPromptArgs(prompt));
     }
     const session = this.ptys.startSession(this.buildLaunch(taskId, start, args));
@@ -303,8 +302,18 @@ export class AgentRuns {
   }
 }
 
-/** moon's CLAUDE_NOTIFY_THROUGH_THE_TERMINAL: OSC 9 notifications, which the server reads. */
-export const CLAUDE_NOTIFY_THROUGH_THE_TERMINAL = '{"preferredNotifChannel":"iterm2_with_bell"}';
+/**
+ * The settings of a claude a hook starts. It asks for a person through the terminal (OSC 9), as
+ * in moon, and makes the file `idleMarkerPath` once it has finished and waits to be typed at:
+ * how its run is seen to be done. The notification's words cannot say it: claude rewords them.
+ */
+export function buildClaudeHookRunSettings(idleMarkerPath: string): string {
+  const command = `: > '${idleMarkerPath.replaceAll("'", "'\\''")}'`;
+  return JSON.stringify({
+    preferredNotifChannel: "iterm2_with_bell",
+    hooks: { Notification: [{ matcher: "idle_prompt", hooks: [{ type: "command", command }] }] },
+  });
+}
 
 /**
  * moon's AGENT_LAUNCHES: the brief, and the board's MCP server when given. `--mcp-config` takes

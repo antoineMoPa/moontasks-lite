@@ -40,7 +40,7 @@
 - **Divider drag.** Trades share only between its two neighbours: `delta / (size - 5*gaps)`. Every share clamps to >= 0.1, then rescales to sum 1 (F:473-527, L:563, L:709-748).
 - **Close.** Close mark, middle click, or right-click menu ("close tab", "close other tabs"). The frame empties -> removed from the tree; a split left with 1 child collapses into it; sizes rescale (L:599-639).
 - **Last frame stays** when empty (drop target), showing muted "⌘K to execute a command" (L:464-489, panes.rs:691).
-- **Focus on close.** Active tab closes: the tab that slid into its place becomes active, else the one before. Frame removed: first frame in layout order becomes active (L:464-478, L:580-590).
+- **Focus on close.** Active tab closes: the frame's last visited tab becomes active (`tab_history.ts`, 32 kept), else the tab that slid into its place, else the one before. Frame removed: the frame of the last visited tab becomes active, else the first in layout order. The history is lite's own; the rest is L:464-478, L:580-590.
 - **Focus on open/move.** The pane becomes front tab and its frame active (L:368-381). A press anywhere in a frame activates it (F:600-625).
 - **"+" (new tab).** Moon opens a shell: a 35% right column only while the workspace is one frame and both halves stay >= 320px; otherwise another tab in that frame (W:218-231, W:28). The mock's tab-menu "split right/down" is not in moon (it splits by drag and `Beside{frame, side}`, W:339).
 ## Data model

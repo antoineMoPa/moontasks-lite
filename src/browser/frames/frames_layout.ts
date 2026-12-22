@@ -1,6 +1,8 @@
 // The tree of frames and the tabs (panes) in each, with no DOM: a port of egui_frames'
 // layout.rs. Ids come from one counter shared by frames and panes, never reused.
 
+import { TabHistory } from "./tab_history.js";
+
 export type Id = number;
 export type Direction = "row" | "column";
 export type DropSide = "tabs" | "left" | "right" | "top" | "bottom";
@@ -25,6 +27,7 @@ export class FramesLayout<P> {
   panes = new Map<Id, P>();
   activeFrame: Id;
   private nextId = 1;
+  private history = new TabHistory();
 
   constructor() {
     const id = this.createFrame();
@@ -63,10 +66,13 @@ export class FramesLayout<P> {
     const frame = this.findFrameOfPane(pane);
     if (frame === null) return;
     this.frames.get(frame)!.activePane = pane;
-    this.activeFrame = frame;
+    this.setActiveFrame(frame);
   }
   setActiveFrame(frame: Id): void {
-    if (this.frames.has(frame)) this.activeFrame = frame;
+    const activated = this.frames.get(frame);
+    if (!activated) return;
+    this.activeFrame = frame;
+    if (activated.activePane !== null) this.history.recordVisit(activated.activePane);
   }
 
   /** Closes a pane; an emptied frame goes with it, except the last (layout.rs:464). */
@@ -76,8 +82,12 @@ export class FramesLayout<P> {
     const frame = this.frames.get(frameId)!;
     const closedAt = frame.panes.indexOf(pane);
     frame.panes = frame.panes.filter((candidate) => candidate !== pane);
-    // Focus goes to the tab that slid into the closed one's place, else the one before it.
-    if (frame.activePane === pane) frame.activePane = frame.panes[closedAt] ?? frame.panes[frame.panes.length - 1] ?? null;
+    this.history.forgetPane(pane);
+    // Focus goes to the frame's last visited tab, else the one that slid into the closed one's place, else the one before it.
+    if (frame.activePane === pane) {
+      frame.activePane = this.history.findLastVisited(frame.panes) ?? frame.panes[closedAt] ?? frame.panes[frame.panes.length - 1] ?? null;
+      if (frameId === this.activeFrame) this.setActiveFrame(frameId);
+    }
     const closed = this.panes.get(pane) ?? null;
     this.panes.delete(pane);
     if (frame.panes.length === 0 && this.frames.size > 1) this.removeFrame(frameId);
@@ -129,7 +139,7 @@ export class FramesLayout<P> {
     target.panes.splice(at, 0, id);
     target.activePane = id;
     this.panes.set(id, payload);
-    this.activeFrame = frame;
+    this.setActiveFrame(frame);
   }
   private putPaneBeside(frame: Id, side: EdgeSide, id: Id, payload: P): void {
     const newFrame = this.createFrame();
@@ -168,13 +178,15 @@ export class FramesLayout<P> {
     if (at < 0) at = frame.panes.length;
     frame.panes.splice(at, 0, pane);
     frame.activePane = pane;
-    this.activeFrame = frameId;
+    this.setActiveFrame(frameId);
   }
   private removeFrame(frame: Id): void {
     this.frames.delete(frame);
     this.root = removeFrameNode(this.root, frame);
-    const remaining = this.listFrameIds();
-    if (!remaining.includes(this.activeFrame) && remaining[0] !== undefined) this.activeFrame = remaining[0];
+    if (this.frames.has(this.activeFrame)) return;
+    // The focus goes to the frame of the last visited tab, else to the first frame.
+    const lastVisited = this.history.findLastVisited(this.panes.keys());
+    this.setActiveFrame((lastVisited === null ? null : this.findFrameOfPane(lastVisited)) ?? this.findPrimaryFrame());
   }
 }
 

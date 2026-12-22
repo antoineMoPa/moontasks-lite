@@ -8,6 +8,7 @@ import type { CommentTarget, DiffFile, ReviewComment, ReviewPageData, ReviewSect
 import { api, type ReviewRef, requestShellAtRepo } from "../api_client.js";
 import { OPEN_FILE_EVENT, type OpenFileRequest } from "../files/file_opening.js";
 import { createElement, showError, showNote as showNotice } from "../dom_helpers.js";
+import { disableTextCorrectionOnFocus } from "../text_correction.js";
 import { drawReviewMinimap } from "./review_minimap.js";
 import { readCommentDraft, saveCommentDraft } from "./comment_draft.js";
 import { createCommitPanel, type CommitPanel } from "./commit_panel.js";
@@ -391,6 +392,7 @@ function toggleCommitPanel(): void {
 
 // The repo changes outside this page: look again whenever the page comes back into view.
 window.addEventListener("focus", () => void reloadReview());
+disableTextCorrectionOnFocus();
 installDesktopWindow();
 window.addEventListener("resize", () => requestAnimationFrame(() => drawReviewMinimap(diff, minimap, minimapLayer, minimapSlider)));
 void reloadReview();

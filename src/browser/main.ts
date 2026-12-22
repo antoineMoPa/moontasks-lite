@@ -9,6 +9,7 @@ import { paintBoardMarks, renderBoardView, type BoardActions, type BoardViewStat
 import "./hooks/hooks.css";
 import { createElement, showError } from "./dom_helpers.js";
 import type { RunTabPlace } from "./run_activity.js";
+import { disableTextCorrectionOnFocus } from "./text_correction.js";
 import { createTaskPane, type TaskPane } from "./task_pane.js";
 import { createTaskRunHeader, type RunTabKind, type TaskRunHeader } from "./task_run_header.js";
 import { isControlKeyTypedInTerminal } from "./terminal_chords.js";
@@ -505,6 +506,7 @@ installCommandPalette({
   focusFilter: () => filterInput.focus(),
   showNewColumnInput: () => document.querySelector<HTMLElement>(".add-column")?.click(),
 });
+disableTextCorrectionOnFocus();
 installFileTabs({ layout, frames, openSidePane });
 installWebPanes({ layout, frames, openSidePane });
 installReviewPanes({ layout, frames, openSidePane });

@@ -11,6 +11,7 @@ import { runWhenPointerIsUp } from "./pointer_hold.js";
 import type { RunTabPlace } from "./run_activity.js";
 import { renderBoardStrip } from "./hooks/hook_pills.js";
 import { updateHookEditor } from "./hooks/hook_editor.js";
+import { createWheelAxisTracker } from "./wheel_axis.js";
 import { fitLanesToHeadings, LANE_MAX_SHARE, readLaneCellScrolls, renderLanesBoard, restoreLaneCellScrolls } from "./board_lanes_view.js";
 
 export { describeTagStyle, hueOfTag } from "./board_card.js";
@@ -44,8 +45,6 @@ export interface BoardViewState {
   draggingColumnId: string | null;
 }
 
-/** A pause this long between two wheel events starts a new scroll gesture. */
-const WHEEL_GESTURE_GAP_MS = 200;
 /** What a card or a day line is assumed to measure before it was ever drawn. */
 const CARD_HEIGHT_GUESS_PX = 90;
 const DAY_LINE_HEIGHT_GUESS_PX = 15;
@@ -287,23 +286,18 @@ function renderFilterTally(board: BoardView, query: string): void {
 }
 
 /**
- * A trackpad scroll keeps the axis it started on for the whole gesture, as in moon: a column
- * scrolled down does not also slide the board sideways.
+ * A trackpad scroll keeps to one axis (wheel_axis.ts), as in moon: a column scrolled down does not
+ * also slide the board sideways.
  */
 function lockWheelScrollToOneAxis(container: HTMLElement): void {
   if (container.dataset.wheelLocked) return;
   container.dataset.wheelLocked = "1";
-  let axis: "x" | "y" | null = null;
-  let lastWheelAt = 0;
+  const trackWheelAxis = createWheelAxisTracker();
   container.addEventListener("wheel", (event) => {
     if (event.ctrlKey) return;
-    const now = performance.now();
-    if (now - lastWheelAt > WHEEL_GESTURE_GAP_MS) axis = null;
-    lastWheelAt = now;
-    if (!axis) {
-      if (!event.deltaX && !event.deltaY) return;
-      axis = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? "x" : "y";
-    }
+    const axis = trackWheelAxis(event);
+    // The browser already scrolls an event it does not let us cancel: ours would add to it.
+    if (!axis || !event.cancelable) return;
     const offAxis = axis === "x" ? event.deltaY : event.deltaX;
     if (!offAxis) return;
     event.preventDefault();

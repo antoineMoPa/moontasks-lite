@@ -17,6 +17,16 @@ test("a web pane's PDF opens in the system's PDF app, by its signed path", () =>
   assert.deepEqual(chooseDesktopTarget(pdf, 4790), { kind: "document", pathname: "/web-page/abc.sig/spec%20v2.PDF" });
 });
 
+test("a task's PDF or office document opens in the system's app, its other files in a window", () => {
+  const link = (key: string) => `http://127.0.0.1:4790/api/tasks/print-me-1/file?key=${encodeURIComponent(key)}`;
+  for (const key of ["attached:/Users/me/My specs/plan v2.PDF", "folder:costs.xlsx", "linked:docs/a.docx"]) {
+    assert.deepEqual(chooseDesktopTarget(link(key), 4790), { kind: "taskDocument", taskId: "print-me-1", key });
+  }
+  for (const key of ["folder:run.command", "folder:a.pdf.sh", "folder:Evil.app", "folder:log.txt"]) {
+    assert.equal(chooseDesktopTarget(link(key), 4790)?.kind, "window");
+  }
+});
+
 test("other sites, other local ports and mail go to the system browser", () => {
   assert.deepEqual(chooseDesktopTarget("https://example.com/a", 4790), { kind: "browser", url: "https://example.com/a" });
   assert.deepEqual(chooseDesktopTarget("http://127.0.0.1:3000/", 4790), { kind: "browser", url: "http://127.0.0.1:3000/" });

@@ -81,11 +81,12 @@ async function fetchWebPageUrl(query: string): Promise<string> {
 
 /**
  * A card's or task pane's file link: an HTML file opens in a web pane. ⌘-, ctrl-, shift- and
- * middle-clicks keep the link's browser tab, as the other file links do.
+ * middle-clicks keep the link's browser tab, as the other file links do. In the desktop window a
+ * PDF is left to the link router: the system's PDF app opens it, where it can be printed.
  */
 export function openTaskHtmlFromClick(event: MouseEvent, taskId: string, file: { key: string; name: string }): void {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-  if (!isWebPageName(file.name)) return;
+  if (!isWebPageName(file.name) || (isInDesktopWindow() && /\.pdf$/i.test(file.name))) return;
   event.preventDefault();
   openTaskFileInWebPane(taskId, file.key, file.name.split("/").pop() ?? file.name);
 }

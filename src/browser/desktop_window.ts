@@ -2,6 +2,8 @@
 // has no popups: new windows and links to other sites go through the server, which opens another
 // window or the system browser. ⌘N opens another window. In a browser this does nothing.
 
+import { showError } from "./dom_helpers.js";
+
 const DESKTOP_MARK = "moontasks-lite-desktop";
 
 export function isInDesktopWindow(): boolean {
@@ -53,5 +55,7 @@ function askServerToOpen(url: string): void {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url }),
-  });
+  }).then(async (response) => {
+    if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error ?? "could not open the link");
+  }).catch(showError);
 }

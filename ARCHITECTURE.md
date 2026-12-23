@@ -119,5 +119,5 @@ How the window works:
 - `dist/desktop/bootstrap` sets the menu bar (Edit, Quit, Reload), then loads the board.
 - Only that first page and the board's server can call Neutralino's API: its token is one-time, and only `window.setMainMenu` and `app.exit` are allowed.
 - Closing: Neutralino's `exitProcessOnClose` crashes on macOS (`dispatch_sync` on its own queue in `window::_close`, a crash report on every close), so it is off. Before loading the board, the bootstrap posts the window's port and token to `/api/desktop/attach`. The server (`src/server/desktop_close.ts`) answers `windowClose` with `app.exit`, which quits cleanly. If the attach fails, the bootstrap stays and answers it itself.
-- The board asks its own server to open links: another window for its own pages, the system browser for the rest.
+- The board asks its own server to open links: another window for its own pages, the system's app (Preview) for a task's PDF or office document, the system browser for the rest.
 - Closing the window keeps the server and its agents running.

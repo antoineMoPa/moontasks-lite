@@ -38,13 +38,23 @@ test("submodule status lines give their paths", () => {
   assert.equal(parseSubmoduleStatusPath(""), null);
 });
 
-test("the hub lists the repo, then each submodule with its changed files", () => {
+test("the hub lists the repo, then each submodule with its changed files", async () => {
   const repo = createRepoWithSubmodule();
-  const [root, sub, ...rest] = listRepoSubmodules(repo);
+  const [root, sub, ...rest] = await listRepoSubmodules(repo);
   assert.equal(rest.length, 0);
   assert.deepEqual(root, { name: "repo", path: ".", changedFiles: 1, unpushedCommits: 0 });
   assert.deepEqual(sub, { name: "sub", path: "libs/sub", changedFiles: 2, unpushedCommits: 0 });
   assert.equal(readReviewDiff(repo, { repo: "libs/sub" }).files.length, 2);
+});
+
+test("listing the submodules leaves the server free, and asking again meanwhile joins the listing", async () => {
+  const repo = createRepoWithSubmodule();
+  let answered = false;
+  const listing = listRepoSubmodules(repo).finally(() => (answered = true));
+  assert.equal(listRepoSubmodules(repo) === listRepoSubmodules(repo), true);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(answered, false);
+  assert.equal((await listing).length, 2);
 });
 
 test("a task-less review reads only the repo or one of its submodules", () => {

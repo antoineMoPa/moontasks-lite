@@ -2,14 +2,17 @@
 // through git so .gitignore is honored - unless "include gitignored" is ticked, as in moon,
 // which still never reads node_modules.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { promisify } from "node:util";
 import { UserError } from "../store/board_file.js";
 
 const FILE_LIST_TTL_MS = 3000;
 const CONTENT_MATCH_LIMIT = 60;
 const OUTPUT_LIMIT_BYTES = 32 * 1024 * 1024;
+
+const execFileAsync = promisify(execFile);
 
 export interface ContentMatch {
   path: string;
@@ -92,16 +95,25 @@ function scoreFilePath(path: string, terms: string[]): number {
   return score;
 }
 
-export function searchRepoContents(repoPath: string, query: string, includeIgnored = false): ContentMatch[] {
+/**
+ * The lines holding `query`. Off the server's thread: over a large repo git takes seconds, and
+ * the other requests are answered meanwhile. `signal` ends a search nobody waits for any more.
+ */
+export async function searchRepoContents(
+  repoPath: string,
+  query: string,
+  includeIgnored = false,
+  signal?: AbortSignal,
+): Promise<ContentMatch[]> {
   if (query.trim().length < 2) return [];
   let output = "";
   try {
-    output = execFileSync(
+    ({ stdout: output } = await execFileAsync(
       "git",
       ["-C", repoPath, "grep", "-n", "-I", "-i", "-F", "--untracked", ...(includeIgnored ? ["--no-exclude-standard"] : []),
         "--max-count=3", "-e", query.trim(), "--", ".", ":(exclude,glob)**/node_modules/**"],
-      { maxBuffer: OUTPUT_LIMIT_BYTES, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    );
+      { maxBuffer: OUTPUT_LIMIT_BYTES, encoding: "utf8", signal },
+    ));
   } catch {
     return []; // git grep exits 1 when nothing matches
   }

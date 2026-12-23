@@ -158,6 +158,8 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
   let contents: SearchState<{ path: string; line: number; text: string }> = { found: [], busy: false, error: null };
   let searchTimer: number | undefined;
   let searchGeneration = 0;
+  /** Ends the content search under way: a newer one, or the palette closing, makes it useless. */
+  let contentsSearch = new AbortController();
   /** Tab was pressed on a typed path before its rows were in: they complete it as they come. */
   let tabWaits = false;
   const cursor = new HistoryCursor();
@@ -169,6 +171,8 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
 
   const closePalette: ClosePalette = (restoreFocus = true) => {
     window.clearTimeout(searchTimer);
+    searchGeneration += 1;
+    contentsSearch.abort();
     output.throwAway();
     palette.remove();
     document.removeEventListener("pointerdown", closeOnOutsidePointer, true);
@@ -363,6 +367,8 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
   const searchRepo = () => {
     const query = input.value.trim();
     const generation = ++searchGeneration;
+    contentsSearch.abort();
+    contentsSearch = new AbortController();
     // A line of shell is not looked for in the repo.
     const typingShell = mode === "all" && readShellLine(query, isPaletteShellOn()) !== null;
     const wantsFiles = !typingShell && (mode === "files" || (mode === "all" && query.length >= SEARCH_MIN_CHARS));
@@ -391,7 +397,7 @@ function openCommandPalette(context: PaletteContext, startMode: PaletteMode, sta
       );
     }
     if (wantsContents && !contentsRuledOut) {
-      void api.searchContents(query, includeIgnored).then(
+      void api.searchContents(query, includeIgnored, contentsSearch.signal).then(
         (answer) => {
           if (generation !== searchGeneration) return;
           contents = { found: answer.matches, busy: false, error: null, searched: asked };

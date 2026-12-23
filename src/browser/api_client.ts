@@ -2,11 +2,12 @@
 
 import type { BoardColumn, BoardLane, CommitPanelData, CommitRunKind, CommitRunView, BoardView, ColumnEnd, ColumnSort, CommentTarget, HistoryEntry, HistoryRecord, HookRunStarted, PathCompletion, RemoveHookRequest, ReviewComment, ReviewPageData, RunHookNowRequest, SaveHookRequest, ShellRunView, SubmoduleView, StartableAgent, StartedRun, BuildTarget, ProjectCommand, ProjectSettingsView, WorkspaceColor } from "../board_types.js";
 
-async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function requestJson<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? null : JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   const value = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(value.error ?? `${method} ${path} failed (${response.status})`);
@@ -59,9 +60,10 @@ export const api = {
   findFiles: (query: string, includeIgnored = false) =>
     requestJson<{ files: string[]; completion?: PathCompletion }>(
       "GET", `/api/repo/files?complete&q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`),
-  searchContents: (query: string, includeIgnored = false) =>
+  /** Aborting `signal` also ends the search on the server. */
+  searchContents: (query: string, includeIgnored: boolean, signal: AbortSignal) =>
     requestJson<{ matches: Array<{ path: string; line: number; text: string }> }>(
-      "GET", `/api/repo/contents?q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`),
+      "GET", `/api/repo/contents?q=${encodeURIComponent(query)}${includeIgnored ? "&ignored" : ""}`, undefined, signal),
   readReview: (ref: ReviewRef) => requestJson<ReviewPageData>("GET", `/api/review?${describeReviewQuery(ref)}`),
   addComment: (ref: ReviewRef, draft: { path: string; hunkId: string; firstLine: number; lastLine: number; text: string }) =>
     requestJson<ReviewComment>("POST", "/api/review/comments", { ...ref, ...draft }),

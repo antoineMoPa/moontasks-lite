@@ -15,7 +15,8 @@ import { listReviews, type StoredReview } from "../store/reviews.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
 
 export type JsonBody = Record<string, unknown>;
-export type ApiHandler = (params: string[], body: JsonBody, url: URL) => unknown;
+/** `gone` aborts when the page drops the request: work nobody waits for can stop. */
+export type ApiHandler = (params: string[], body: JsonBody, url: URL, gone: AbortSignal) => unknown;
 
 export function buildReviewRoutes(repoPath: string, runs: AgentRuns): Array<[string, RegExp, ApiHandler]> {
   return [

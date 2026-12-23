@@ -151,15 +151,21 @@ function startShellFromRepoName(): void {
   requestShellAtRepo(reviewRef.repo ?? ".");
 }
 
+/** How many times the review was asked for: an answer that a later ask overtook is dropped. */
+let reviewAsks = 0;
+
 async function reloadReview(): Promise<void> {
+  const ask = ++reviewAsks;
   try {
     const data = await api.readReview(reviewRef);
+    if (ask !== reviewAsks) return;
     state = state
       ? { ...state, data, target: keepTargetIfRunning(state.target, data) }
       : { data, ...readCommentDraft(data), target: chooseDefaultTarget(data), collapsedFiles: new Set() };
     // The press that focused the window may still be held: rebuilding its button now would eat the click.
     runWhenPointerIsUp(renderReviewPage);
   } catch (error) {
+    if (ask !== reviewAsks) return;
     diff.replaceChildren(createElement("div", { class: "empty-review" }, error instanceof Error ? error.message : String(error)));
   }
 }

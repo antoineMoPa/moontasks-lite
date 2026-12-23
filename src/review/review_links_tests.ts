@@ -47,11 +47,11 @@ test("a PR number opens on the repo's origin, a URL as is", () => {
   assert.equal(findPullRequestUrl(repo, {}), null);
 });
 
-test("a committed review with no commit: finds its commit by subject", () => {
+test("a committed review with no commit: finds its commit by subject", async () => {
   const repo = makeRepo();
   const first = execFileSync("git", ["-C", repo, "rev-parse", "HEAD~1"], { encoding: "utf8" }).trim();
-  assert.equal(fillCommitOfDoneReview<ReviewSubject>(repo, { status: "pushed", subject: "feat(x): first thing" }).commit, first);
-  assert.equal(fillCommitOfDoneReview<ReviewSubject>(repo, { status: "requested", subject: "feat(x): first thing" }).commit, undefined);
-  assert.equal(fillCommitOfDoneReview<ReviewSubject>(repo, { status: "committed", subject: "nothing like it" }).commit, undefined);
-  assert.equal(fillCommitOfDoneReview(repo, { status: "committed", subject: "feat(x): first thing", commit: "abc" }).commit, "abc");
+  assert.equal((await fillCommitOfDoneReview<ReviewSubject>(repo, { status: "pushed", subject: "feat(x): first thing" })).commit, first);
+  assert.equal((await fillCommitOfDoneReview<ReviewSubject>(repo, { status: "requested", subject: "feat(x): first thing" })).commit, undefined);
+  assert.equal((await fillCommitOfDoneReview<ReviewSubject>(repo, { status: "committed", subject: "nothing like it" })).commit, undefined);
+  assert.equal((await fillCommitOfDoneReview(repo, { status: "committed", subject: "feat(x): first thing", commit: "abc" })).commit, "abc");
 });

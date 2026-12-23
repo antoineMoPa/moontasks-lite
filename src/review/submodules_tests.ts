@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,7 +44,7 @@ test("the hub lists the repo, then each submodule with its changed files", async
   assert.equal(rest.length, 0);
   assert.deepEqual(root, { name: "repo", path: ".", changedFiles: 1, unpushedCommits: 0 });
   assert.deepEqual(sub, { name: "sub", path: "libs/sub", changedFiles: 2, unpushedCommits: 0 });
-  assert.equal(readReviewDiff(repo, { repo: "libs/sub" }).files.length, 2);
+  assert.equal((await readReviewDiff(repo, { repo: "libs/sub" })).files.length, 2);
 });
 
 test("listing the submodules leaves the server free, and asking again meanwhile joins the listing", async () => {
@@ -57,12 +57,22 @@ test("listing the submodules leaves the server free, and asking again meanwhile 
   assert.equal((await listing).length, 2);
 });
 
-test("a task-less review reads only the repo or one of its submodules", () => {
+test("a task-less review reads only the repo or one of its submodules", async () => {
   const repo = createRepoWithSubmodule();
-  assert.equal(requireReviewableRepo(repo, "."), ".");
-  assert.equal(requireReviewableRepo(repo, "libs/sub"), "libs/sub");
-  assert.throws(() => requireReviewableRepo(repo, "../elsewhere"));
-  assert.throws(() => requireReviewableRepo(repo, "libs"));
+  assert.equal(await requireReviewableRepo(repo, "."), ".");
+  assert.equal(await requireReviewableRepo(repo, "libs/sub"), "libs/sub");
+  await assert.rejects(() => requireReviewableRepo(repo, "../elsewhere"));
+  await assert.rejects(() => requireReviewableRepo(repo, "libs"));
+});
+
+test("a submodule added after the others were read is found, and one removed is refused again", async () => {
+  const repo = createRepoWithSubmodule();
+  assert.equal(await requireReviewableRepo(repo, "libs/sub"), "libs/sub");
+  runGitIn(repo, ["submodule", "add", "-q", join(repo, "../sub"), "libs/later"]);
+  assert.equal(await requireReviewableRepo(repo, "libs/later"), "libs/later");
+  runGitIn(repo, ["rm", "-qf", "libs/later"]);
+  rmSync(join(repo, "libs/later"), { recursive: true, force: true });
+  await assert.rejects(() => requireReviewableRepo(repo, "libs/later"));
 });
 
 test("a task-less review keeps its comments under .moontasks/repo_reviews, one file per repo", () => {

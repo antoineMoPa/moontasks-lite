@@ -29,7 +29,7 @@ const buildTerminalIds = new Map<string, string>();
 export function buildProjectRoutes(repoPath: string, runs: AgentRuns, ptys: PtyRegistry): Array<[string, RegExp, ApiHandler]> {
 
   /** Types `line` into the Build terminal, starting one when there is none; stops what it still ran. */
-  const typeIntoBuildTerminal = (line: string): { terminalId: string } => {
+  const typeIntoBuildTerminal = async (line: string): Promise<{ terminalId: string }> => {
     const knownId = buildTerminalIds.get(repoPath);
     const live = knownId ? ptys.findSession(knownId) : undefined;
     if (live?.isRunning) {
@@ -37,7 +37,7 @@ export function buildProjectRoutes(repoPath: string, runs: AgentRuns, ptys: PtyR
       setTimeout(() => live.writeInput(`${line}\r`), INTERRUPT_SETTLE_MS);
       return { terminalId: live.id };
     }
-    const { terminalId } = runs.startRepoShell(".");
+    const { terminalId } = await runs.startRepoShell(".");
     buildTerminalIds.set(repoPath, terminalId);
     ptys.findSession(terminalId)?.typeTextWhenInputReady(`${line}\r`);
     return { terminalId };

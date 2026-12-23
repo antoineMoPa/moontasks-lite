@@ -12,10 +12,10 @@ import { readFileStages, runGit } from "./commit_state.js";
 const SUBMODULE_MODE = "160000";
 
 /** Discard the file the page shows at `path`, when its content is still the `version` shown there. */
-export function discardFileChanges(repoPath: string, path: string, version: string | null): void {
+export async function discardFileChanges(repoPath: string, path: string, version: string | null): Promise<void> {
   // git status names paths from the root of the repo: in a subfolder they would name other files.
   if (runGit(repoPath, ["rev-parse", "--show-prefix"]).trim()) throw new UserError("this review is on a folder inside a repo: discard from the repo's own review");
-  const { files } = readReviewDiff(repoPath, null);
+  const { files } = await readReviewDiff(repoPath, null);
   const file = files.find((candidate) => candidate.path === path && (candidate.version ?? null) === version);
   if (!file) throw new UserError(`${path} changed since this review was drawn; nothing was discarded`);
 

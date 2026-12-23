@@ -123,8 +123,8 @@ export class AgentRuns {
 
   /** A shell that belongs to no task: what moon's "+" opens, at the repo root, or at one of
    * its submodules (`repo`, checked against `git submodule status`). */
-  startRepoShell(repo = "."): { terminalId: string } {
-    const cwd = resolve(this.repoPath, requireReviewableRepo(this.repoPath, repo));
+  async startRepoShell(repo = "."): Promise<{ terminalId: string }> {
+    const cwd = resolve(this.repoPath, await requireReviewableRepo(this.repoPath, repo));
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
     Object.assign(env, { TERM: "xterm-256color", COLORTERM: "truecolor", MOONTASKS_REPO: this.repoPath });

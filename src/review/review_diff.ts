@@ -1,12 +1,12 @@
 // A review's change as files and hunks: the commit it names, or a range of them (`base..tip`,
 // a whole pull request), or else the repo's working tree against HEAD with new files counted as added whole.
 
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { DiffFile, DiffHunk, DiffLine, FileStage, ReviewDiff } from "../board_types.js";
-import { readFileStages } from "../commit/commit_state.js";
+import { FILE_STAGES_ARGS, parseFileStages } from "../commit/commit_state.js";
+import { runGitInBackground } from "../repo/git_background.js";
 import { UserError } from "../store/board_file.js";
 
 /** What a review shows: a repo under the board (`.` when none is named) and a commit or a range, or its local changes. */
@@ -15,7 +15,6 @@ export interface ReviewSource {
   commit?: string | null;
 }
 
-const GIT_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024;
 const NEW_FILE_LIMIT_BYTES = 512 * 1024;
 
 export function findReviewRepoPath(boardRepo: string, review: ReviewSource | null): string {
@@ -44,35 +43,27 @@ export function checkCommitRevision(commit: string): string {
   return trimmed;
 }
 
-export function readReviewDiff(boardRepo: string, review: ReviewSource | null): ReviewDiff {
+export async function readReviewDiff(boardRepo: string, review: ReviewSource | null): Promise<ReviewDiff> {
   const repoPath = findReviewRepoPath(boardRepo, review);
   // quotepath off: a name with an accent, or macOS's narrow space in a screenshot's, comes as it is.
-  const git = (args: string[]) =>
-    execFileSync("git", ["-C", repoPath, "-c", "core.quotepath=false", ...args], { encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
+  const git = (args: string[]) => runGitInBackground(repoPath, ["-c", "core.quotepath=false", ...args]);
   const commit = review?.commit ?? null;
   let files: DiffFile[];
   if (commit) {
     const revision = checkCommitRevision(commit);
     files = splitCommitRange(revision)
-      ? parseUnifiedDiff(git(["diff", "--patch", "-M", "-U3", "--no-color", revision]))
-      : parseUnifiedDiff(git(["show", "--format=", "--patch", "-M", "-U3", "--no-color", revision]));
+      ? parseUnifiedDiff(await git(["diff", "--patch", "-M", "-U3", "--no-color", revision]))
+      : parseUnifiedDiff(await git(["show", "--format=", "--patch", "-M", "-U3", "--no-color", revision]));
   } else {
-    const hasHead = (() => {
-      try {
-        git(["rev-parse", "--verify", "HEAD"]);
-        return true;
-      } catch {
-        return false;
-      }
-    })();
-    const tracked = hasHead ? parseUnifiedDiff(git(["diff", "--patch", "-M", "-U3", "--no-color", "HEAD"])) : [];
-    const untracked = git(["ls-files", "--others", "--exclude-standard"])
+    const hasHead = await git(["rev-parse", "--verify", "HEAD"]).then(() => true, () => false);
+    const tracked = hasHead ? parseUnifiedDiff(await git(["diff", "--patch", "-M", "-U3", "--no-color", "HEAD"])) : [];
+    const untracked = (await git(["ls-files", "--others", "--exclude-standard"]))
       .split("\n")
       .filter(Boolean)
       .map((path) => describeNewFile(repoPath, path))
       .filter((file): file is DiffFile => file !== null);
     files = [...tracked, ...untracked].sort((a, b) => a.path.localeCompare(b.path));
-    markFileStages(files, readFileStages(repoPath));
+    markFileStages(files, parseFileStages(await git(FILE_STAGES_ARGS)));
   }
   pairMovedFiles(files);
   return { repoLabel: review?.repo ?? ".", repoPath, commit, files };

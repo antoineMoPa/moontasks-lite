@@ -41,9 +41,9 @@ test("reviews sort by their order, the unnumbered last", () => {
   assert.deepEqual(sorted.map((review) => review.fileName), ["a.md", "b.md", "c.md"]);
 });
 
-test("every review of a task stacks as a section per change, reviews of one change sharing it", () => {
+test("every review of a task stacks as a section per change, reviews of one change sharing it", async () => {
   const { repo, first, second } = createRepoOfTwoCommits();
-  const every = readEveryReviewDiff(repo, [
+  const every = await readEveryReviewDiff(repo, [
     createStoredReview("second.md", { order: 2, commit: second, pr: "12" }),
     createStoredReview("first.md", { order: 1, commit: first }),
     createStoredReview("also-second.md", { order: 3, commit: second }),

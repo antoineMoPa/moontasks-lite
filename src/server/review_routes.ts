@@ -7,7 +7,7 @@ import type { CommentTarget, ReviewPageData } from "../board_types.js";
 import { sendCommentsToAgent } from "../review/comment_dispatch.js";
 import { addReviewComment, readReviewComments, removeReviewComment, updateReviewComment, type CommentHome } from "../review/review_comments.js";
 import { findRepoOfHunk, readEveryReviewDiff, type EveryReviewDiff } from "../review/every_review_diff.js";
-import { describePatchExcerpt, describeSelection, readReviewDiff, type ReviewSource } from "../review/review_diff.js";
+import { describePatchExcerpt, describeSelection, findReviewRepoPath, readReviewDiff, type ReviewSource } from "../review/review_diff.js";
 import { fillCommitOfDoneReview } from "../review/review_links.js";
 import { listRepoSubmodules, requireReviewableRepo } from "../review/submodules.js";
 import { UserError } from "../store/board_file.js";
@@ -23,15 +23,15 @@ export function buildReviewRoutes(repoPath: string, runs: AgentRuns): Array<[str
     ["GET", /^\/api\/review$/, (_, __, url) =>
       readReviewPageData(repoPath, runs, url.searchParams.get("task"), url.searchParams.get("review"), url.searchParams.get("repo"))],
     ["GET", /^\/api\/submodules$/, () => listRepoSubmodules(repoPath)],
-    ["POST", /^\/api\/review\/comments$/, (_, body) => {
-      const { home, review } = findReviewOfBody(repoPath, body);
-      const every = readEveryReviewDiffOfBody(repoPath, body);
+    ["POST", /^\/api\/review\/comments$/, async (_, body) => {
+      const { home, review } = await findReviewOfBody(repoPath, body);
+      const every = await readEveryReviewDiffOfBody(repoPath, body);
       const path = requireString(body, "path");
       const hunkId = requireString(body, "hunkId");
       const firstLine = requireNumber(body, "firstLine");
       const lastLine = requireNumber(body, "lastLine");
       // On a page of every review a path can stand in several changes: its hunk tells them apart.
-      const file = (every?.diff ?? readReviewDiff(repoPath, review)).files.find((candidate) =>
+      const file = (every?.diff ?? await readReviewDiff(repoPath, review)).files.find((candidate) =>
         candidate.path === path && candidate.hunks.some((hunk) => hunk.id === hunkId));
       const hunk = file?.hunks.find((candidate) => candidate.id === hunkId);
       if (!file || !hunk) throw new UserError("that hunk changed; reload the review");
@@ -44,46 +44,47 @@ export function buildReviewRoutes(repoPath: string, runs: AgentRuns): Array<[str
         text: requireString(body, "text"),
       });
     }],
-    ["PATCH", /^\/api\/review\/comments\/([^/]+)$/, ([commentId], body) =>
-      updateReviewComment(repoPath, findReviewOfBody(repoPath, body).home, commentId!, {
+    ["PATCH", /^\/api\/review\/comments\/([^/]+)$/, async ([commentId], body) =>
+      updateReviewComment(repoPath, await findHomeOfBody(repoPath, body), commentId!, {
         ...(typeof body.text === "string" ? { text: body.text } : {}),
         ...(typeof body.resolved === "boolean" ? { resolved: body.resolved } : {}),
       })],
-    ["DELETE", /^\/api\/review\/comments\/([^/]+)$/, ([commentId], _, url) =>
-      removeReviewComment(repoPath, findCommentHome(repoPath, url.searchParams.get("task"), url.searchParams.get("repo")), commentId!)],
-    ["POST", /^\/api\/review\/send$/, (_, body) => {
-      const { home, review } = findReviewOfBody(repoPath, body);
+    ["DELETE", /^\/api\/review\/comments\/([^/]+)$/, async ([commentId], _, url) =>
+      removeReviewComment(repoPath, await findCommentHome(repoPath, url.searchParams.get("task"), url.searchParams.get("repo")), commentId!)],
+    ["POST", /^\/api\/review\/send$/, async (_, body) => {
+      const { home, review } = await findReviewOfBody(repoPath, body);
+      const every = await readEveryReviewDiffOfBody(repoPath, body);
+      // Read once nothing is waited for any more: a second press meanwhile sends none of them again.
       const ids = Array.isArray(body.commentIds) ? new Set(body.commentIds.filter((id): id is string => typeof id === "string")) : null;
       const comments = readReviewComments(repoPath, home).filter((comment) =>
         ids ? ids.has(comment.id) : !comment.resolved && comment.dispatch.state !== "sent");
-      const every = readEveryReviewDiffOfBody(repoPath, body);
-      const reviewRepo = every ? null : readReviewDiff(repoPath, review).repoPath;
+      const reviewRepo = every ? null : findReviewRepoPath(repoPath, review);
       const findRepoOfComment = (comment: { hunkId: string }) => reviewRepo ?? findRepoOfHunk(every!, comment.hunkId);
       return sendCommentsToAgent(repoPath, findRepoOfComment, home, comments, readTarget(body.target), runs);
     }],
   ];
 }
 
-function readReviewPageData(
+async function readReviewPageData(
   repoPath: string,
   runs: AgentRuns,
   taskId: string | null,
   reviewKey: string | null,
   repo: string | null,
-): ReviewPageData {
+): Promise<ReviewPageData> {
   if (!taskId) {
-    const label = requireReviewableRepo(repoPath, repo ?? ".");
+    const label = await requireReviewableRepo(repoPath, repo ?? ".");
     return {
       task: null,
       review: null,
-      diff: readReviewDiff(repoPath, { repo: label }),
+      diff: await readReviewDiff(repoPath, { repo: label }),
       comments: readReviewComments(repoPath, { repo: label }),
       runningAgents: [],
     };
   }
   const metadata = readTaskMetadata(repoPath, taskId);
   if (!metadata) throw new UserError(`no task ${taskId}`);
-  const every = readEveryReviewDiffOfTask(repoPath, taskId, reviewKey);
+  const every = await readEveryReviewDiffOfTask(repoPath, taskId, reviewKey);
   if (every) {
     return {
       task: { id: taskId, title: metadata.title },
@@ -94,47 +95,51 @@ function readReviewPageData(
       runningAgents: runs.listRunningAgents(taskId),
     };
   }
-  const review = findTaskReview(repoPath, taskId, reviewKey);
+  const review = await findTaskReview(repoPath, taskId, reviewKey);
   const { task: _task, body: _body, ...reviewView } = review ?? ({} as StoredReview);
   return {
     task: { id: taskId, title: metadata.title },
     review: review ? reviewView : null,
-    diff: readReviewDiff(repoPath, review),
+    diff: await readReviewDiff(repoPath, review),
     comments: readReviewComments(repoPath, { taskId }),
     runningAgents: runs.listRunningAgents(taskId),
   };
 }
 
 /** Whose comments a request is about: its task's, else its repo's (`.` by default). */
-function findCommentHome(repoPath: string, taskId: string | null, repo: string | null): CommentHome {
-  return taskId ? { taskId } : { repo: requireReviewableRepo(repoPath, repo ?? ".") };
+async function findCommentHome(repoPath: string, taskId: string | null, repo: string | null): Promise<CommentHome> {
+  return taskId ? { taskId } : { repo: await requireReviewableRepo(repoPath, repo ?? ".") };
+}
+
+async function findHomeOfBody(repoPath: string, body: JsonBody): Promise<CommentHome> {
+  const taskId = typeof body.task === "string" && body.task ? body.task : null;
+  return findCommentHome(repoPath, taskId, typeof body.repo === "string" ? body.repo : null);
 }
 
 /** A body's comment home and the review it shows: a task's stored review, or a repo's local changes. */
-export function findReviewOfBody(repoPath: string, body: JsonBody): { home: CommentHome; review: ReviewSource | null } {
-  const taskId = typeof body.task === "string" && body.task ? body.task : null;
-  const home = findCommentHome(repoPath, taskId, typeof body.repo === "string" ? body.repo : null);
+export async function findReviewOfBody(repoPath: string, body: JsonBody): Promise<{ home: CommentHome; review: ReviewSource | null }> {
+  const home = await findHomeOfBody(repoPath, body);
   if ("repo" in home) return { home, review: { repo: home.repo } };
-  return { home, review: findTaskReview(repoPath, home.taskId, typeof body.review === "string" ? body.review : null) };
+  return { home, review: await findTaskReview(repoPath, home.taskId, typeof body.review === "string" ? body.review : null) };
 }
 
 /**
  * A task's page named on no review file shows every review at once, when it has several: null
  * when the page shows one review (named, or the only one) or no task at all.
  */
-function readEveryReviewDiffOfTask(repoPath: string, taskId: string, reviewKey: string | null): EveryReviewDiff | null {
+async function readEveryReviewDiffOfTask(repoPath: string, taskId: string, reviewKey: string | null): Promise<EveryReviewDiff | null> {
   if (reviewKey) return null;
   const reviews = listReviews(repoPath).filter((review) => review.task === taskId);
   return reviews.length > 1 ? readEveryReviewDiff(repoPath, reviews) : null;
 }
 
-export function readEveryReviewDiffOfBody(repoPath: string, body: JsonBody): EveryReviewDiff | null {
+export async function readEveryReviewDiffOfBody(repoPath: string, body: JsonBody): Promise<EveryReviewDiff | null> {
   const taskId = typeof body.task === "string" && body.task ? body.task : null;
   return taskId ? readEveryReviewDiffOfTask(repoPath, taskId, typeof body.review === "string" && body.review ? body.review : null) : null;
 }
 
 /** The review named `status/file`, else the task's first review, else none (the board's working tree). A committed one shows its commit. */
-function findTaskReview(repoPath: string, taskId: string, reviewKey: string | null): StoredReview | null {
+async function findTaskReview(repoPath: string, taskId: string, reviewKey: string | null): Promise<StoredReview | null> {
   const reviews = listReviews(repoPath).filter((review) => review.task === taskId);
   const review = reviewKey ? reviews.find((candidate) => `${candidate.status}/${candidate.fileName}` === reviewKey) : reviews[0];
   if (!review) {

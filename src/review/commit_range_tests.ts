@@ -30,16 +30,16 @@ test("a commit range splits in its two ends", () => {
   assert.equal(findTipOfCommit("abc"), "abc");
 });
 
-test("a review of a range shows every commit of it as one diff", () => {
+test("a review of a range shows every commit of it as one diff", async () => {
   const { repo, shas } = createRepoOfThreeCommits();
-  const diff = readReviewDiff(repo, { commit: `${shas[0]}..${shas[2]}` });
+  const diff = await readReviewDiff(repo, { commit: `${shas[0]}..${shas[2]}` });
   assert.deepEqual(diff.files.map((file) => file.path), ["b.txt", "c.txt"]);
-  const single = readReviewDiff(repo, { commit: shas[2]! });
+  const single = await readReviewDiff(repo, { commit: shas[2]! });
   assert.deepEqual(single.files.map((file) => file.path), ["c.txt"]);
 });
 
-test("a commit that reads as an option is refused", () => {
+test("a commit that reads as an option is refused", async () => {
   const { repo } = createRepoOfThreeCommits();
-  assert.throws(() => readReviewDiff(repo, { commit: "--output=/tmp/x" }));
-  assert.throws(() => readReviewDiff(repo, { commit: "HEAD..--output=x" }));
+  await assert.rejects(() => readReviewDiff(repo, { commit: "--output=/tmp/x" }));
+  await assert.rejects(() => readReviewDiff(repo, { commit: "HEAD..--output=x" }));
 });

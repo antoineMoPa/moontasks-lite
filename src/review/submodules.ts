@@ -1,28 +1,12 @@
 // moon's submodule hub (src/native/submodules.rs, moon_core git::list_submodule_repos): the
 // repo and every submodule of it, nested ones included, each with how many files changed in it.
 
-import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
-import { promisify } from "node:util";
 import type { SubmoduleView } from "../board_types.js";
+import { readFewAtOnce, runGitInBackground } from "../repo/git_background.js";
 import { UserError } from "../store/board_file.js";
 
-const GIT_OUTPUT_LIMIT_BYTES = 4 * 1024 * 1024;
-/** How many repos are read at once: a workspace of dozens does not start them all together. */
-const REPOS_READ_AT_ONCE = 4;
-
-const execFileAsync = promisify(execFile);
-
-/** Off the server's thread: the hub's many git commands do not hold up the other requests. */
-async function runGitInBackground(repoPath: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", repoPath, ...args], { encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES });
-  return stdout;
-}
-
-function runGit(repoPath: string, args: string[]): string {
-  return execFileSync("git", ["-C", repoPath, ...args], { encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
-}
 
 /** A line of `git submodule status`: a state mark, the commit, the path, then `(describe)`. */
 export function parseSubmoduleStatusPath(line: string): string | null {
@@ -60,19 +44,12 @@ export function listRepoSubmodules(repoPath: string): Promise<SubmoduleView[]> {
 }
 
 async function readRepoSubmodules(repoPath: string): Promise<SubmoduleView[]> {
-  const status = await runGitInBackground(repoPath, ["submodule", "status", "--recursive"]).catch(() => "");
-  const paths = [...new Set(status.split("\n").map(parseSubmoduleStatusPath).filter((path): path is string => !!path))]
+  const paths = [...(await listSubmodulePaths(repoPath))]
     .filter((path) => isPathInsideRepo(repoPath, path))
     // Not checked out: `git -C` would read the repo holding it instead.
     .filter((path) => existsSync(join(resolve(repoPath, path), ".git")))
     .sort();
-  const waiting = [".", ...paths].map((path, index) => ({ path, index }));
-  const views: SubmoduleView[] = [];
-  const readWaitingRepos = async () => {
-    for (let next = waiting.shift(); next; next = waiting.shift()) views[next.index] = await describeRepoChanges(repoPath, next.path);
-  };
-  await Promise.all(Array.from({ length: REPOS_READ_AT_ONCE }, readWaitingRepos));
-  return views;
+  return readFewAtOnce([".", ...paths], (path) => describeRepoChanges(repoPath, path));
 }
 
 async function describeRepoChanges(repoPath: string, path: string): Promise<SubmoduleView> {
@@ -85,19 +62,31 @@ export function isPathInsideRepo(repoPath: string, path: string): boolean {
   return under !== "" && !under.startsWith("..");
 }
 
+/**
+ * The submodules each repo was last seen with. `git submodule status` goes through every one of
+ * them, too slow to ask each time a review polls: it is asked again for a path not known here.
+ */
+const knownSubmodulePaths = new Map<string, Set<string>>();
+
 /** The repo a task-less review reads: `.`, or one of the repo's submodules. Anything else is refused. */
-export function requireReviewableRepo(repoPath: string, repo: string): string {
+export async function requireReviewableRepo(repoPath: string, repo: string): Promise<string> {
   if (repo === "." || repo === "") return ".";
-  if (!isPathInsideRepo(repoPath, repo) || !listSubmodulePaths(repoPath).includes(repo)) {
+  if (!isPathInsideRepo(repoPath, repo) || !(await isSubmodulePath(repoPath, repo))) {
     throw new UserError(`${repo} is not a submodule of this repo`);
   }
   return repo;
 }
 
-function listSubmodulePaths(repoPath: string): string[] {
-  try {
-    return runGit(repoPath, ["submodule", "status", "--recursive"]).split("\n").map(parseSubmoduleStatusPath).filter((path): path is string => !!path);
-  } catch {
-    return [];
-  }
+/** A known submodule still has its `.git`: one removed since is asked about again. */
+async function isSubmodulePath(repoPath: string, path: string): Promise<boolean> {
+  if (knownSubmodulePaths.get(repoPath)?.has(path) && existsSync(join(repoPath, path, ".git"))) return true;
+  const listed = await listSubmodulePaths(repoPath);
+  return listed.has(path);
+}
+
+async function listSubmodulePaths(repoPath: string): Promise<Set<string>> {
+  const status = await runGitInBackground(repoPath, ["submodule", "status", "--recursive"]).catch(() => "");
+  const listed = new Set(status.split("\n").map(parseSubmoduleStatusPath).filter((path): path is string => !!path));
+  knownSubmodulePaths.set(repoPath, listed);
+  return listed;
 }

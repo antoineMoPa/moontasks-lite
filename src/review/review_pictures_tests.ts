@@ -50,18 +50,18 @@ test("only pictures inside the board are read", () => {
   assert.throws(() => readReviewPicture(repo, { commit: second }, "gone.png", "after"), /could not read/);
 });
 
-test("a macOS screenshot's name is listed as it is, and a changed picture changes version", () => {
+test("a macOS screenshot's name is listed as it is, and a changed picture changes version", async () => {
   const { repo, second } = createRepoOfPictureCommits();
   const name = "Screenshot 2026-12-19 at 2.23.11\u202fPM é.png";
   writeFileSync(join(repo, name), createPictureBytes("shot"));
-  const [untracked] = readReviewDiff(repo, null).files;
+  const [untracked] = (await readReviewDiff(repo, null)).files;
   assert.deepEqual([untracked!.path, untracked!.binary, typeof untracked!.version], [name, true, "string"]);
   runGitIn(repo, ["add", "."]);
   runGitIn(repo, ["commit", "-qm", "shot"]);
-  assert.equal(readReviewDiff(repo, { commit: "HEAD" }).files[0]!.path, name);
-  assert.notEqual(readReviewDiff(repo, { commit: second }).files[0]!.version, undefined);
+  assert.equal((await readReviewDiff(repo, { commit: "HEAD" })).files[0]!.path, name);
+  assert.notEqual((await readReviewDiff(repo, { commit: second })).files[0]!.version, undefined);
   renameSync(join(repo, name), join(repo, "b.png"));
   runGitIn(repo, ["add", "-A"]);
-  const [moved] = readReviewDiff(repo, null).files;
+  const [moved] = (await readReviewDiff(repo, null)).files;
   assert.deepEqual([moved!.status, moved!.movedFrom, moved!.binary], ["renamed", name, false]);
 });

@@ -1,8 +1,9 @@
 // Every review of a task on one page: each review's change (its commit, or its repo's local
-// changes) read in turn and stacked into one diff, a section per change, so the whole of the
+// changes) read a few at a time and stacked into one diff, a section per change, so the whole of the
 // task's work scrolls past at once - pull requests' commits included.
 
 import type { DiffFile, ReviewDiff, ReviewSection, ReviewView } from "../board_types.js";
+import { readFewAtOnce } from "../repo/git_background.js";
 import type { StoredReview } from "../store/reviews.js";
 import { fillCommitOfDoneReview, findPullRequestUrl } from "./review_links.js";
 import { findReviewRepoPath, readReviewDiff } from "./review_diff.js";
@@ -29,12 +30,11 @@ function describeReviewView(boardRepo: string, { task: _task, body: _body, ...vi
  * commit) share it. A file's `section` says where it belongs; a file's stage is dropped, since
  * staging and committing belong to the page of one review.
  */
-export function readEveryReviewDiff(boardRepo: string, reviews: StoredReview[]): EveryReviewDiff {
+export async function readEveryReviewDiff(boardRepo: string, reviews: StoredReview[]): Promise<EveryReviewDiff> {
   const sections: ReviewSection[] = [];
   const sectionOfChange = new Map<string, ReviewSection>();
-  const files: DiffFile[] = [];
-  for (const stored of sortReviewsByOrder(reviews)) {
-    const review = fillCommitOfDoneReview(boardRepo, stored);
+  const changes: Array<{ section: number; review: StoredReview }> = [];
+  for (const review of await readFewAtOnce(sortReviewsByOrder(reviews), (stored) => fillCommitOfDoneReview(boardRepo, stored))) {
     const repoLabel = review.repo ?? ".";
     let repoPath: string;
     try {
@@ -52,16 +52,18 @@ export function readEveryReviewDiff(boardRepo: string, reviews: StoredReview[]):
     const section: ReviewSection = { reviews: [describeReviewView(boardRepo, review)], repoLabel, repoPath, commit: review.commit ?? null };
     sectionOfChange.set(changeKey, section);
     sections.push(section);
-    const index = sections.length - 1;
-    try {
-      for (const file of readReviewDiff(boardRepo, review).files) {
-        delete file.stage;
-        files.push({ ...file, section: index });
-      }
-    } catch (error) {
-      section.error = describeError(error);
-    }
+    changes.push({ section: sections.length - 1, review });
   }
+  const filesOfChanges = await readFewAtOnce(changes, async ({ section, review }): Promise<DiffFile[]> => {
+    try {
+      const { files } = await readReviewDiff(boardRepo, review);
+      return files.map(({ stage: _stage, ...file }) => ({ ...file, section }));
+    } catch (error) {
+      sections[section]!.error = describeError(error);
+      return [];
+    }
+  });
+  const files = filesOfChanges.flat();
   return { diff: { repoLabel: ".", repoPath: boardRepo, commit: null, files }, sections };
 }
 

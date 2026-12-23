@@ -19,6 +19,7 @@ import { describeFileFoldKey, describeTarget, fillHunkOfId, renderDiffView, setH
 import { setPictureResizedListener } from "./review_pictures.js";
 import { isFileMenuOpen, showFileMenu } from "./review_file_menu.js";
 import { installReviewFind } from "./review_find.js";
+import { linkReviewToBoard } from "./review_board_link.js";
 
 // The review wears its window's workspace color, as everything in a moon window does.
 api.fetchProject().then((project) => paintReviewWorkspaceColor(project.workspaceColor), () => undefined);
@@ -394,5 +395,6 @@ function toggleCommitPanel(): void {
 window.addEventListener("focus", () => void reloadReview());
 disableTextCorrectionOnFocus();
 installDesktopWindow();
+linkReviewToBoard();
 window.addEventListener("resize", () => requestAnimationFrame(() => drawReviewMinimap(diff, minimap, minimapLayer, minimapSlider)));
 void reloadReview();

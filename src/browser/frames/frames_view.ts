@@ -3,6 +3,7 @@
 // terminal keeps its screen when its tab is dragged to another frame.
 
 import { DEFAULT_EDGE_SHARE, FramesLayout, type DropSide, type EdgeSide, type Id, type LayoutNode } from "./frames_layout.js";
+import { FRAME_PRESSED_EVENT } from "./frame_pressed.js";
 
 export interface FramePane {
   title: string;
@@ -238,11 +239,13 @@ export class FramesView {
     const element = document.createElement("div");
     element.className = `fr-frame${this.layout.activeFrame === frameId && this.layout.frames.size > 1 ? " active" : ""}`;
     element.dataset.frame = String(frameId);
-    element.addEventListener("pointerdown", () => {
+    const activateFrame = () => {
       this.layout.setActiveFrame(frameId);
       this.refreshActiveBorders();
       this.tellHostWhenFrontPaneChanges();
-    });
+    };
+    element.addEventListener("pointerdown", activateFrame);
+    element.addEventListener(FRAME_PRESSED_EVENT, activateFrame);
 
     const strip = document.createElement("div");
     strip.className = "fr-strip";

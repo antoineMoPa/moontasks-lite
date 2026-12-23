@@ -1,6 +1,6 @@
 {
   "name": "moontasks-lite",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "A web board for moontasks: tasks, agents and their terminals in the browser",
   "license": "MIT",
   "type": "module",

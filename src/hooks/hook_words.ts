@@ -10,6 +10,7 @@ import {
   type ScheduleEvery,
   type TimeOfDay,
 } from "../board_types.js";
+import { canLimitDays, canLimitHours, describeDays, formatDaysLimit, formatHoursLimit, normalizeDays, parseDaysLimit, parseHoursLimit } from "./schedule_limits.js";
 
 const FENCE = "---";
 
@@ -116,14 +117,16 @@ export function describeStartWord(hook: { start: HookStart; harness: string | nu
   return hook.harness ?? hook.start;
 }
 
-/** `standup · 08:30`, `triage · weekdays 23:00`, `sync · hourly :15`, `ping · every minute`. */
+/** `standup · 08:30`, `triage · weekdays 23:00`, `sync · hourly :15 09:00-17:00 weekdays`, `ping · every minute`. */
 export function describeSchedulePill(schedule: Schedule): string {
   const when =
     schedule.every === "minute" ? "every minute"
     : schedule.every === "hour" ? `hourly :${pad(schedule.at.minute)}`
-    : schedule.every === "day" ? formatHhMm(schedule.at)
+    : schedule.every === "day" ? `${schedule.days ? `${describeDays(schedule.days)} ` : ""}${formatHhMm(schedule.at)}`
     : `weekdays ${formatHhMm(schedule.at)}`;
-  return `${schedule.name} · ${when}`;
+  const hours = schedule.hours ? ` ${formatHoursLimit(schedule.hours)}` : "";
+  const days = schedule.days && schedule.every !== "day" ? ` ${describeDays(schedule.days)}` : "";
+  return `${schedule.name} · ${when}${hours}${days}`;
 }
 
 /** A schedule's pill hover: `every day`, `every weekday`... */
@@ -181,6 +184,20 @@ export function parseColumnHook(column: string, text: string): ColumnHook {
   return { column, start, harness, prompt };
 }
 
+function takeLimits(keys: Map<string, string>, every: ScheduleEvery): Pick<Schedule, "hours" | "days"> {
+  const typedHours = keys.get("hours");
+  const typedDays = keys.get("days");
+  keys.delete("hours");
+  keys.delete("days");
+  if (typedHours !== undefined && !canLimitHours(every)) throw new HookFileError("`hours:` goes with `every: hour` or `every: minute`");
+  if (typedDays !== undefined && !canLimitDays(every)) throw new HookFileError("`days:` does not go with `every: weekdays`, which says its days");
+  const hours = typedHours === undefined ? null : parseHoursLimit(typedHours);
+  if (typedHours !== undefined && !hours) throw new HookFileError(`hours: ${JSON.stringify(typedHours)} is not hours such as 09:00-17:00`);
+  const days = typedDays === undefined ? null : parseDaysLimit(typedDays);
+  if (typedDays !== undefined && !days) throw new HookFileError(`days: ${JSON.stringify(typedDays)} is not days such as mon-fri or mon,wed`);
+  return { hours, days: days && normalizeDays(days) };
+}
+
 export function parseSchedule(name: string, text: string): Schedule {
   const { keys, prompt } = splitFrontMatter(text);
   const everyWord = keys.get("every") ?? "day";
@@ -204,9 +221,10 @@ export function parseSchedule(name: string, text: string): Schedule {
     }
     at = parsed;
   }
+  const limits = takeLimits(keys, every);
   const { start, harness } = takeStart(keys);
   refuseLeftoverKeys(keys);
-  return { name, every, at, start, harness, prompt };
+  return { name, every, at, ...limits, start, harness, prompt };
 }
 
 /** A hook's file, written one way so one saved from the board reads as one written by hand. */
@@ -221,7 +239,13 @@ export function renderColumnHookFile(hook: ColumnHook): string {
 
 export function renderScheduleFile(schedule: Schedule): string {
   return renderHookFile(
-    [["every", schedule.every], ["at", writeTimeFor(schedule.at, schedule.every)], ["start", describeStartWord(schedule)]],
+    [
+      ["every", schedule.every],
+      ["at", writeTimeFor(schedule.at, schedule.every)],
+      ["hours", schedule.hours ? formatHoursLimit(schedule.hours) : ""],
+      ["days", schedule.days ? formatDaysLimit(schedule.days) : ""],
+      ["start", describeStartWord(schedule)],
+    ],
     schedule.prompt,
   );
 }

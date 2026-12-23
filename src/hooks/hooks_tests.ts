@@ -26,6 +26,7 @@ import {
   renderColumnHookFile,
   renderScheduleFile,
 } from "./hook_words.js";
+import { doesHourlyEverRun, parseTypedHours } from "./schedule_limits.js";
 
 // ---- The words of a hook file ----
 
@@ -51,7 +52,7 @@ test("a schedule's file says every, at and start, and refuses a bad time", () =>
 });
 
 test("pills, names and times read as moon's", () => {
-  const base: Schedule = { name: "sync", every: "hour", at: { hour: 0, minute: 15 }, start: "claude", harness: null, prompt: "" };
+  const base: Schedule = { name: "sync", every: "hour", at: { hour: 0, minute: 15 }, hours: null, days: null, start: "claude", harness: null, prompt: "" };
   assert.equal(describeSchedulePill(base), "sync · hourly :15");
   assert.equal(describeSchedulePill({ ...base, every: "weekdays", at: { hour: 23, minute: 0 } }), "sync · weekdays 23:00");
   assert.equal(describeSchedulePill({ ...base, every: "minute" }), "sync · every minute");
@@ -67,13 +68,61 @@ test("placeholders fill in one pass, so notes holding {title} stay as written", 
 });
 
 test("a schedule is due once its time has come, in its slot", () => {
-  const daily: Schedule = { name: "d", every: "day", at: { hour: 8, minute: 30 }, start: "claude", harness: null, prompt: "" };
+  const daily: Schedule = { name: "d", every: "day", at: { hour: 8, minute: 30 }, hours: null, days: null, start: "claude", harness: null, prompt: "" };
   const monday = readLocalNow(new Date(2026, 11, 14, 8, 29));
   assert.equal(findDueSlot(daily, monday), null);
   assert.equal(findDueSlot(daily, readLocalNow(new Date(2026, 11, 14, 17, 0))), "2026-12-14");
   assert.equal(findDueSlot({ ...daily, every: "weekdays" }, readLocalNow(new Date(2026, 11, 13, 9, 0))), null, "a Sunday");
   assert.equal(findDueSlot({ ...daily, every: "hour", at: { hour: 0, minute: 15 } }, readLocalNow(new Date(2026, 11, 14, 9, 20))), "2026-12-14T09");
   assert.equal(findDueSlot({ ...daily, every: "minute" }, readLocalNow(new Date(2026, 11, 14, 9, 5))), "2026-12-14T09:05");
+});
+
+test("a schedule's file keeps its hours and days, and refuses ones it cannot read", () => {
+  const parse = (keys: string) => parseSchedule("sync", `---\n${keys}\n---\nx`);
+  const schedule = parse("every: hour\nat: :15\nhours: 9-17:30\ndays: Mon-Fri");
+  assert.deepEqual(schedule.hours, { from: { hour: 9, minute: 0 }, to: { hour: 17, minute: 30 } });
+  assert.deepEqual(schedule.days, ["mon", "tue", "wed", "thu", "fri"]);
+  assert.equal(renderScheduleFile(schedule), "---\nevery: hour\nat: :15\nhours: 09:00-17:30\ndays: mon-fri\nstart: claude\n---\nx\n");
+  assert.equal(describeSchedulePill(schedule), "sync · hourly :15 09:00-17:30 weekdays");
+  const daily = parse("every: day\nat: 8:30\ndays: wed, sat-mon");
+  assert.deepEqual(daily.days, ["mon", "wed", "sat", "sun"]);
+  assert.equal(describeSchedulePill(daily), "sync · mon,wed,sat,sun 08:30");
+  assert.equal(parse("every: hour\ndays: mon-sun").days, null, "all seven is no limit");
+  assert.throws(() => parse("every: hour\nhours: 9"), /is not hours such as/);
+  assert.throws(() => parse("every: hour\nhours: 9-25"), /is not hours such as/);
+  assert.throws(() => parse("every: hour\ndays: mon-funday"), /is not days such as/);
+  assert.throws(() => parse("every: day\nat: 8:30\nhours: 9-17"), /`hours:` goes with/);
+  assert.throws(() => parse("every: weekdays\nat: 8:30\ndays: mon"), /does not go with/);
+});
+
+test("a schedule is due only within its hours and on its days", () => {
+  const hourly = parseSchedule("sync", "---\nevery: hour\nhours: 9-17\ndays: mon-fri\n---\nx");
+  // 2026-12-14 is a Monday.
+  const findSlotAt = (schedule: Schedule, day: number, hour: number, minute: number) =>
+    findDueSlot(schedule, readLocalNow(new Date(2026, 11, day, hour, minute)));
+  assert.equal(findSlotAt(hourly, 14, 8, 59), null);
+  assert.equal(findSlotAt(hourly, 14, 9, 0), "2026-12-14T09");
+  assert.equal(findSlotAt(hourly, 18, 17, 40), "2026-12-18T17", "the 17:00 run, started late");
+  assert.equal(findSlotAt(hourly, 14, 18, 0), null);
+  assert.equal(findSlotAt(hourly, 19, 10, 0), null, "a Saturday");
+  assert.equal(findSlotAt(hourly, 20, 10, 0), null, "a Sunday");
+  const atHalfPast = { ...hourly, at: { hour: 0, minute: 30 } };
+  assert.equal(findSlotAt(atHalfPast, 14, 16, 30), "2026-12-14T16");
+  assert.equal(findSlotAt(atHalfPast, 14, 17, 30), null, "17:30 is past 17:00");
+  const nightly = parseSchedule("night", "---\nevery: minute\nhours: 22-6\n---\nx");
+  assert.equal(findSlotAt(nightly, 14, 23, 5), "2026-12-14T23:05");
+  assert.equal(findSlotAt(nightly, 14, 6, 0), "2026-12-14T06:00");
+  assert.equal(findSlotAt(nightly, 14, 6, 1), null);
+  const mondays = parseSchedule("m", "---\nevery: day\nat: 8:30\ndays: mon\n---\nx");
+  assert.equal(findSlotAt(mondays, 14, 9, 0), "2026-12-14");
+  assert.equal(findSlotAt(mondays, 15, 9, 0), null);
+});
+
+test("the hours typed in the editor: a blank end is the day's own", () => {
+  assert.equal(parseTypedHours("", " "), null);
+  assert.deepEqual(parseTypedHours("9", ""), { from: { hour: 9, minute: 0 }, to: { hour: 23, minute: 59 } });
+  assert.deepEqual(parseTypedHours("9", "5pm"), { error: '"5pm" is not a time such as 17:00' });
+  assert.equal(doesHourlyEverRun({ from: { hour: 17, minute: 0 }, to: { hour: 17, minute: 15 } }, 30), false);
 });
 
 test("the screen text of a run loses its escape codes", () => {
@@ -203,7 +252,7 @@ test("a hook that cannot start says so in the log", async () => {
 
 test("a due schedule runs once on the board task, and one saved past its time waits", async () => {
   const { repo, runner, started, readLog } = createStubBoard();
-  const schedule: Schedule = { name: "Every Minute", every: "minute", at: { hour: 0, minute: 0 }, start: "codex", harness: null, prompt: "Today is {date}" };
+  const schedule: Schedule = { name: "Every Minute", every: "minute", at: { hour: 0, minute: 0 }, hours: null, days: null, start: "codex", harness: null, prompt: "Today is {date}" };
   const minuteSaved = readLocalNow().minuteOfDay;
   saveHook(repo, { kind: "schedule", schedule: { ...schedule, name: "sweep" }, renamedFrom: null });
   writeFileSync(join(findHooksDir(repo), "board", "ping.md"), "---\nevery: minute\nstart: codex\n---\nToday is {date}\n");

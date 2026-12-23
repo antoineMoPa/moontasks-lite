@@ -5,6 +5,7 @@
 
 import { HOOK_RUNS_IN_A_ROW_CAP, type BoardColumn, type BoardView, type RunView, type TaskCardView } from "../../board_types.js";
 import { describeScheduleEvery, describeSchedulePill, describeStartWord } from "../../hooks/hook_words.js";
+import { describeLimits } from "../../hooks/schedule_limits.js";
 import type { BoardActions } from "../board_view.js";
 import { createElement, showMenu } from "../dom_helpers.js";
 import { renderTaskRunRow } from "../run_rows.js";
@@ -85,7 +86,7 @@ export function renderBoardStrip(board: BoardView, actions: BoardActions): HTMLE
   const pills = board.hooks.schedules.map((schedule) => {
     const target: HookEditorTarget = { kind: "schedule", name: schedule.name };
     const pill = renderHookPill("schedule", describeSchedulePill(schedule), isHookRunning(board, schedule.name), isHookEditorOpenOn(target),
-      `Starts ${describeStartWord(schedule)} on the board ${describeScheduleEvery(schedule.every)}. Click to change${describeHarnessHover(schedule.harness)}`);
+      `Starts ${describeStartWord(schedule)} on the board ${describeScheduleEvery(schedule.every)}${describeLimits(schedule)}. Click to change${describeHarnessHover(schedule.harness)}`);
     pill.addEventListener("click", () => openHookEditor(target, pill, board, actions));
     return pill;
   });

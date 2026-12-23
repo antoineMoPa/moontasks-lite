@@ -5,14 +5,17 @@
 
 import {
   SCHEDULE_EVERY,
+  WEEKDAYS,
   type BoardView,
   type HookStart,
   type RunHookNowRequest,
   type RunView,
   type SaveHookRequest,
   type ScheduleEvery,
+  type Weekday,
 } from "../../board_types.js";
-import { carryTimeOver, describeBadTime, findTimeAsked, parseTimeFor, writeTimeFor } from "../../hooks/hook_words.js";
+import { carryTimeOver, describeBadTime, findTimeAsked, formatHhMm, parseTimeFor, writeTimeFor } from "../../hooks/hook_words.js";
+import { canLimitDays, canLimitHours, doesHourlyEverRun, formatDaysLimit, normalizeDays, parseTypedHours } from "../../hooks/schedule_limits.js";
 import { api } from "../api_client.js";
 import type { BoardActions } from "../board_view.js";
 import { createElement, showError } from "../dom_helpers.js";
@@ -29,6 +32,11 @@ interface HookFields {
   name: string;
   every: ScheduleEvery;
   at: string;
+  /** The hours it keeps to, as typed: both blank for the whole day. */
+  from: string;
+  to: string;
+  /** In the week's order; all seven for every day. Replaced, never changed in place. */
+  days: Weekday[];
   start: HookStart;
   harness: string | null;
   prompt: string;
@@ -69,7 +77,7 @@ export function openHookEditor(target: HookEditorTarget, anchor: HTMLElement, bo
   }
   if (editor && isSameTarget(editor.target, target)) return closeHookEditor();
   closeHookEditor();
-  const fields: HookFields = { name: "", every: "day", at: "09:00", start: "claude", harness: null, prompt: "" };
+  const fields: HookFields = { name: "", every: "day", at: "09:00", from: "", to: "", days: [...WEEKDAYS], start: "claude", harness: null, prompt: "" };
   let savedBefore = false;
   if (target.kind === "column") {
     const hook = board.hooks.columns.find((candidate) => candidate.column === target.column);
@@ -79,7 +87,8 @@ export function openHookEditor(target: HookEditorTarget, anchor: HTMLElement, bo
     const schedule = board.hooks.schedules.find((candidate) => candidate.name === target.name);
     if (schedule) {
       Object.assign(fields, { name: schedule.name, every: schedule.every, at: writeTimeFor(schedule.at, schedule.every),
-        start: schedule.start, harness: schedule.harness, prompt: schedule.prompt });
+        from: schedule.hours ? formatHhMm(schedule.hours.from) : "", to: schedule.hours ? formatHhMm(schedule.hours.to) : "",
+        days: schedule.days ?? [...WEEKDAYS], start: schedule.start, harness: schedule.harness, prompt: schedule.prompt });
     }
     savedBefore = !!schedule;
   }
@@ -178,7 +187,35 @@ function renderScheduleFields(open: HookEditor): HTMLElement[] {
     input.addEventListener("input", () => (open.fields.at = input.value));
     at = [createElement("span", { class: "hook-muted" }, "at"), input];
   }
-  return [title, createElement("div", { class: "hook-row" }, createElement("span", { class: "hook-muted" }, "every"), ...choices, ...at)];
+  return [
+    title,
+    createElement("div", { class: "hook-row" }, createElement("span", { class: "hook-muted" }, "every"), ...choices, ...at),
+    ...(canLimitHours(open.fields.every) ? [renderHoursRow(open)] : []),
+    ...(canLimitDays(open.fields.every) ? [renderDaysRow(open)] : []),
+  ];
+}
+
+function renderHoursRow(open: HookEditor): HTMLElement {
+  const renderEnd = (end: "from" | "to", placeholder: string) => {
+    const input = createElement("input", { class: `hook-${end} hook-at`, placeholder, title: "Both ends are included. Blank for the whole day" });
+    input.value = open.fields[end];
+    input.addEventListener("input", () => (open.fields[end] = input.value));
+    return input;
+  };
+  return createElement("div", { class: "hook-row" },
+    createElement("span", { class: "hook-muted" }, "from"), renderEnd("from", "00:00"),
+    createElement("span", { class: "hook-muted" }, "to"), renderEnd("to", "23:59"));
+}
+
+function renderDaysRow(open: HookEditor): HTMLElement {
+  const choices = WEEKDAYS.map((day) => {
+    const picked = open.fields.days.includes(day);
+    return renderChoice(day, picked, picked ? `Do not run on ${day}` : `Run on ${day} too`, () => {
+      open.fields.days = WEEKDAYS.filter((known) => (known === day ? !picked : open.fields.days.includes(known)));
+      renderHookEditor();
+    });
+  });
+  return createElement("div", { class: "hook-row" }, createElement("span", { class: "hook-muted" }, "on"), ...choices);
 }
 
 function renderChoice(label: string, picked: boolean, hover: string, onPick: () => void): HTMLElement {
@@ -256,9 +293,16 @@ function buildSaveRequest(open: HookEditor): SaveHookRequest | string {
   if (!fields.name.trim()) return "A schedule needs a title";
   const at = parseTimeFor(fields.every, fields.at);
   if (!at) return describeBadTime(fields.every, fields.at);
+  const hours = canLimitHours(fields.every) ? parseTypedHours(fields.from, fields.to) : null;
+  if (hours && "error" in hours) return hours.error;
+  if (fields.every === "hour" && !doesHourlyEverRun(hours, at.minute)) return `${fields.at} never comes between those hours`;
+  const days = canLimitDays(fields.every) ? normalizeDays(fields.days) : null;
+  if (days && !days.length) return "Pick a day for it to run on";
+  // Moon reads `weekdays`, and not `days:`.
+  const isWeekdays = fields.every === "day" && days !== null && formatDaysLimit(days) === "mon-fri";
   return {
     kind: "schedule",
-    schedule: { name: fields.name.trim(), every: fields.every, at, start: fields.start, harness: fields.harness, prompt: fields.prompt },
+    schedule: { name: fields.name.trim(), every: isWeekdays ? "weekdays" : fields.every, at, hours, days: isWeekdays ? null : days, start: fields.start, harness: fields.harness, prompt: fields.prompt },
     renamedFrom: target.name,
   };
 }

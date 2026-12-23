@@ -97,6 +97,8 @@ Wire (moon's, same files and socket):
 - The server owns the PTYs, so restarting it ends them. Claude runs resume by session id.
 - Hooks fire in one process: the one named in `hooks/.watcher` (last focused page, moon or lite)
   while it lives, else whichever claims the arrival or slot first under `hooks/.fired/`.
+- A schedule's `hours: 09:00-17:00` and `days: mon-fri` are lite's own: moon lists a file with them as
+  unreadable and does not fire it.
 - Lite starts hooks with claude, codex or shell only; a harness or another agent fails in the log.
 - Lite has no harnesses, sub-tasks, DONE day lines or git-driven
   review status: those stay in moon.

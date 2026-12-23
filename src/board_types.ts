@@ -174,11 +174,24 @@ export interface TimeOfDay {
   minute: number;
 }
 
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/** Both ends are in; a `to` before its `from` goes over midnight. */
+export interface HoursLimit {
+  from: TimeOfDay;
+  to: TimeOfDay;
+}
+
 export interface Schedule {
   /** Its file's name: lower case words joined by dashes. */
   name: string;
   every: ScheduleEvery;
   at: TimeOfDay;
+  /** The hours an hourly or every-minute schedule keeps to; null for the whole day. */
+  hours: HoursLimit | null;
+  /** The days it runs on, in the week's order; null for every day (or what `weekdays` says). */
+  days: Weekday[] | null;
   start: HookStart;
   harness: string | null;
   prompt: string;

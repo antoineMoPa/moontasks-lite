@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 import {
   HOOK_STARTS,
   SCHEDULE_EVERY,
+  WEEKDAYS,
   type ColumnHook,
   type HookRunStarted,
   type HookStart,
@@ -14,6 +15,8 @@ import {
   type SaveHookRequest,
   type Schedule,
   type ScheduleEvery,
+  type TimeOfDay,
+  type Weekday,
 } from "../board_types.js";
 import { readBoardConfig, UserError } from "../store/board_file.js";
 import { BOARD_TASK_ID, listCardTasks, sortColumnTasks } from "../store/task_folders.js";
@@ -33,6 +36,7 @@ import {
   writeScheduleFile,
 } from "./hook_store.js";
 import { isHarnessName, makeScheduleName } from "./hook_words.js";
+import { canLimitDays, canLimitHours, normalizeDays } from "./schedule_limits.js";
 
 export function buildHookRoutes(repoPath: string, runner: HookRunner): Array<[string, RegExp, ApiHandler]> {
   return [
@@ -134,16 +138,42 @@ function readColumnHook(body: JsonBody): ColumnHook {
   return { column, ...readStart(body), prompt: readText(body, "prompt") };
 }
 
+function readTimeOfDay(body: JsonBody, key: string): TimeOfDay {
+  const time = readObject(body, key);
+  const hour = Number(time.hour);
+  const minute = Number(time.minute);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    throw new UserError(`${key} must be a time of day`);
+  }
+  return { hour, minute };
+}
+
+/** The hours and days a schedule keeps to; none for a kind of schedule that takes none. */
+function readLimits(body: JsonBody, every: ScheduleEvery): Pick<Schedule, "hours" | "days"> {
+  let hours: Schedule["hours"] = null;
+  if (body.hours && canLimitHours(every)) {
+    const typed = readObject(body, "hours");
+    hours = { from: readTimeOfDay(typed, "from"), to: readTimeOfDay(typed, "to") };
+  }
+  if (!body.days || !canLimitDays(every)) return { hours, days: null };
+  const days = body.days;
+  if (!Array.isArray(days) || !days.length || !days.every((day) => (WEEKDAYS as readonly unknown[]).includes(day))) {
+    throw new UserError(`days must be some of ${WEEKDAYS.join(", ")}`);
+  }
+  return { hours, days: normalizeDays(days as Weekday[]) };
+}
+
 function readSchedule(body: JsonBody): Schedule {
   const every = readText(body, "every");
   if (!(SCHEDULE_EVERY as readonly string[]).includes(every)) throw new UserError(`every must be one of ${SCHEDULE_EVERY.join(", ")}`);
-  const at = readObject(body, "at");
-  const hour = Number(at.hour);
-  const minute = Number(at.minute);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-    throw new UserError("at must be a time of day");
-  }
-  return { name: readText(body, "name"), every: every as ScheduleEvery, at: { hour, minute }, ...readStart(body), prompt: readText(body, "prompt") };
+  return {
+    name: readText(body, "name"),
+    every: every as ScheduleEvery,
+    at: readTimeOfDay(body, "at"),
+    ...readLimits(body, every as ScheduleEvery),
+    ...readStart(body),
+    prompt: readText(body, "prompt"),
+  };
 }
 
 function readSaveRequest(body: JsonBody): SaveHookRequest {

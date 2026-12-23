@@ -93,8 +93,10 @@ export function parseFileStages(output) {
     }
     return stages;
 }
+/** The `git status` that parseFileStages reads. */
+export const FILE_STAGES_ARGS = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"];
 export function readFileStages(repoPath) {
-    return parseFileStages(runGit(repoPath, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]));
+    return parseFileStages(runGit(repoPath, FILE_STAGES_ARGS));
 }
 /** moon's dot click: the whole file goes in the index, or comes out of it. Paths are taken literally. */
 export function setFileStaging(repoPath, paths, stage) {

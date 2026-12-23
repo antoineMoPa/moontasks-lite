@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { UserError } from "../store/board_file.js";
 import { addResourceToTask, findTaskDir, nowUnix, readTaskMetadata, updateResourceOfTask, removeResourceOfTask, } from "../store/task_metadata.js";
 import { BOARD_TASK_ID, ensureBoardTask } from "../store/task_folders.js";
+import { prepareIdleMarkerPath } from "../hooks/hook_store.js";
 import { ensureAgentDocs, writeBoardTaskBrief, writeTaskBrief } from "./agent_docs.js";
 import { describeClaudeMcpConfig, describeCodexMcpOverride, describeLiteMcpServer, } from "../mcp/mcp_launch.js";
 import { resolve } from "node:path";
@@ -31,11 +32,11 @@ export class AgentRuns {
             throw new UserError(`no task ${taskId}`);
         const runId = randomUUID();
         const sessionId = agent === "claude" ? randomUUID() : null;
-        const sameKindCount = (metadata.resources ?? []).filter((resource) => agent === "shell" ? resource.kind === "shell" : resource.agent === agent).length;
+        const runNumber = pickNextRunNumber(metadata.resources ?? [], agent);
         const brief = agent === "shell"
             ? null
             : this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
-        const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief, describeLiteMcpServer()), ...(prompt ? [prompt] : [])];
+        const args = agent === "shell" ? [] : [...buildAgentStartArgs(agent, sessionId, brief, describeLiteMcpServer()), ...buildPromptArgs(prompt)];
         const launch = this.buildLaunch(taskId, agent, args);
         if (opensIn === "task_folder")
             launch.cwd = findTaskDir(this.repoPath, taskId);
@@ -53,7 +54,7 @@ export class AgentRuns {
             terminal_id: session.id,
             terminal_owner: process.pid,
             agent_session_id: sessionId,
-            name: `${agent} - ${sameKindCount + 1}`,
+            name: `${agent} - ${runNumber}`,
             started_at_unix: nowUnix(),
         });
         return { runId, terminalId: session.id };
@@ -74,17 +75,14 @@ export class AgentRuns {
             throw new UserError(`no task ${taskId}`);
         const runId = randomUUID();
         const sessionId = start === "claude" ? randomUUID() : null;
-        const sameKindCount = (metadata.resources ?? []).filter((resource) => start === "shell" ? resource.kind === "shell" : resource.agent === start).length;
+        const runNumber = pickNextRunNumber(metadata.resources ?? [], start);
         let args = [];
         if (start !== "shell") {
             const brief = this.prepareAgentBrief(taskId, metadata.title, metadata.remote_task_tracker_url ?? "");
             args = buildAgentStartArgs(start, sessionId, brief, describeLiteMcpServer());
-            // moon starts claude so it asks for a person through the terminal: how a hook's run is
-            // seen to be done.
             if (start === "claude")
-                args.push("--settings", CLAUDE_NOTIFY_THROUGH_THE_TERMINAL);
-            if (prompt.trim())
-                args.push(prompt);
+                args.push("--settings", buildClaudeHookRunSettings(prepareIdleMarkerPath(this.repoPath, runId)));
+            args.push(...buildPromptArgs(prompt));
         }
         const session = this.ptys.startSession(this.buildLaunch(taskId, start, args));
         if (start === "shell") {
@@ -101,7 +99,7 @@ export class AgentRuns {
             terminal_id: session.id,
             terminal_owner: process.pid,
             agent_session_id: sessionId,
-            name: `${title === "board" ? "board " : ""}${start} - ${sameKindCount + 1}`,
+            name: `${title === "board" ? "board " : ""}${start} - ${runNumber}`,
             started_at_unix: nowUnix(),
             started_by_hook: label,
         });
@@ -109,8 +107,8 @@ export class AgentRuns {
     }
     /** A shell that belongs to no task: what moon's "+" opens, at the repo root, or at one of
      * its submodules (`repo`, checked against `git submodule status`). */
-    startRepoShell(repo = ".") {
-        const cwd = resolve(this.repoPath, requireReviewableRepo(this.repoPath, repo));
+    async startRepoShell(repo = ".") {
+        const cwd = resolve(this.repoPath, await requireReviewableRepo(this.repoPath, repo));
         const env = {};
         for (const [key, value] of Object.entries(process.env))
             if (value !== undefined)
@@ -133,8 +131,8 @@ export class AgentRuns {
         Object.assign(env, { TERM: "xterm-256color", COLORTERM: "truecolor", MOONTASKS_REPO: this.repoPath });
         const shell = process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash");
         const launch = process.platform === "win32"
-            ? { file: `${agent}.cmd`, args: [prompt], cwd, env }
-            : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, prompt], cwd, env };
+            ? { file: `${agent}.cmd`, args: buildPromptArgs(prompt), cwd, env }
+            : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, ...buildPromptArgs(prompt)], cwd, env };
         const session = this.ptys.startSession(launch);
         this.ptys.redrawBoardWhenQuiet(session);
         return { terminalId: session.id };
@@ -166,6 +164,7 @@ export class AgentRuns {
         updateResourceOfTask(this.repoPath, taskId, runId, (resource) => {
             resource.terminal_id = session.id;
             resource.terminal_owner = process.pid;
+            resource.last_resumed_at_unix = nowUnix();
         });
         return { runId, terminalId: session.id };
     }
@@ -186,7 +185,8 @@ export class AgentRuns {
         const resources = readTaskMetadata(this.repoPath, taskId)?.resources ?? [];
         return this.describeTaskRuns(resources)
             .filter((run) => run.kind === "agent" && run.state === "running_here" && run.terminalId)
-            .map((run) => ({ terminalId: run.terminalId, name: run.name }));
+            .map((run) => ({ terminalId: run.terminalId, name: run.name }))
+            .reverse();
     }
     stopTerminal(terminalId) {
         const session = this.ptys.findSession(terminalId);
@@ -218,7 +218,7 @@ export class AgentRuns {
                 this.ptys.findSession(resource.terminal_id)?.stopProcess();
         }
     }
-    /** Runs and shells of a task, files left out, newest first. */
+    /** Runs and shells of a task, files left out, in the order they were started, as moon lists them. */
     describeTaskRuns(resources) {
         return resources
             .filter((resource) => resource.kind === "agent" || resource.kind === "shell")
@@ -241,7 +241,7 @@ export class AgentRuns {
                 startedByHook: typeof resource.started_by_hook === "string" ? resource.started_by_hook : null,
             };
         })
-            .sort((a, b) => b.startedAtUnix - a.startedAtUnix);
+            .sort((a, b) => a.startedAtUnix - b.startedAtUnix);
     }
     /** Here when this server holds its shell; elsewhere when another live process owns it. */
     describeRunState(resource) {
@@ -289,8 +289,18 @@ export class AgentRuns {
             : { file: shell, args: ["-l", "-c", 'exec "$0" "$@"', agent, ...args], cwd: this.repoPath, env };
     }
 }
-/** moon's CLAUDE_NOTIFY_THROUGH_THE_TERMINAL: OSC 9 notifications, which the server reads. */
-export const CLAUDE_NOTIFY_THROUGH_THE_TERMINAL = '{"preferredNotifChannel":"iterm2_with_bell"}';
+/**
+ * The settings of a claude a hook starts. It asks for a person through the terminal (OSC 9), as
+ * in moon, and makes the file `idleMarkerPath` once it has finished and waits to be typed at:
+ * how its run is seen to be done. The notification's words cannot say it: claude rewords them.
+ */
+export function buildClaudeHookRunSettings(idleMarkerPath) {
+    const command = `: > '${idleMarkerPath.replaceAll("'", "'\\''")}'`;
+    return JSON.stringify({
+        preferredNotifChannel: "iterm2_with_bell",
+        hooks: { Notification: [{ matcher: "idle_prompt", hooks: [{ type: "command", command }] }] },
+    });
+}
 /**
  * moon's AGENT_LAUNCHES: the brief, and the board's MCP server when given. `--mcp-config` takes
  * every word up to the next flag, so it is never last; codex's `-c` is global, so it leads.
@@ -300,6 +310,16 @@ export function buildAgentStartArgs(agent, sessionId, brief, mcpServer = null) {
         return [...(sessionId ? ["--session-id", sessionId] : []), ...buildClaudeMcpArgs(mcpServer), "--append-system-prompt", brief];
     }
     return [...buildCodexMcpArgs(mcpServer), "-c", `developer_instructions=${JSON.stringify(brief)}`];
+}
+/** The number in a new run's name: past every one in use, as old runs of a hook are forgotten. */
+export function pickNextRunNumber(resources, agent) {
+    const sameKind = resources.filter((resource) => (agent === "shell" ? resource.kind === "shell" : resource.agent === agent));
+    const named = sameKind.map((resource) => Number(new RegExp(`^(?:board )?${agent} - (\\d+)$`).exec(resource.name ?? "")?.[1] ?? 0));
+    return Math.max(sameKind.length, ...named) + 1;
+}
+/** The first message, last on the line. After `--`, so one that starts with "-" (a list) is no option. */
+export function buildPromptArgs(prompt) {
+    return prompt?.trim() ? ["--", prompt] : [];
 }
 function buildClaudeMcpArgs(mcpServer) {
     return mcpServer ? ["--mcp-config", describeClaudeMcpConfig(mcpServer)] : [];

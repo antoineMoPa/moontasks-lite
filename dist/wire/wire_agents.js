@@ -8,6 +8,8 @@ import { isProcessAlive } from "./instance_socket.js";
 import { checkOneLine, PERSON_HANDLE, WireError } from "./wire_lines.js";
 /** The column whose cards' agents are left untold, by its id on a board from the defaults. */
 export const LEAVES_AGENTS_UNTOLD_IN = "done";
+/** What a broadcast starts with in an agent's shell, so the agent knows it is not a message for it alone. */
+export const USER_BROADCAST_PREFIX = "[user broadcast to all agents]: ";
 const isOwnerAlive = (owner) => isProcessAlive(owner);
 /** moon's `running_agents`: agent runs with a shell written down whose owner is still there. */
 export function listRunningAgents(metadata, isHeld = isOwnerAlive) {
@@ -39,8 +41,8 @@ export function listWorkingAgents(repoPath, isHeld) {
     return working;
 }
 /**
- * The person's line from the Wire tab: kept signed @you, then typed as it is into every working
- * agent. One that fails is named and the rest are still told. Nobody working: refused, not kept.
+ * The person's line from the Wire tab: kept signed @you, then typed into every working
+ * agent after USER_BROADCAST_PREFIX. One that fails is named and the rest are still told. Nobody working: refused, not kept.
  */
 export async function tellWorkingAgents(repoPath, message, tell, isHeld) {
     const line = checkOneLine(message).trim();
@@ -51,7 +53,7 @@ export async function tellWorkingAgents(repoPath, message, tell, isHeld) {
     const result = { told: [], untold: [] };
     for (const agent of working) {
         try {
-            await tell(agent, line);
+            await tell(agent, `${USER_BROADCAST_PREFIX}${line}`);
             result.told.push(agent.handle);
         }
         catch (error) {

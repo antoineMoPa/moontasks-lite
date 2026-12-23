@@ -1,29 +1,37 @@
 // When a schedule is due, on this machine's clock. Port of moon's hooks/clock.rs: a schedule
 // runs at most once a slot (a day, an hour, a minute). A missed daily one runs as soon as the
 // board is open later that day; a day that went by with nothing open is not made up for.
+import { WEEKDAYS } from "../board_types.js";
+import { isWithinHours } from "./schedule_limits.js";
 export function readLocalNow(now = new Date()) {
     const pad = (value) => String(value).padStart(2, "0");
     return {
         date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
-        weekend: now.getDay() === 0 || now.getDay() === 6,
+        // getDay() counts from Sunday.
+        weekday: WEEKDAYS[(now.getDay() + 6) % 7],
         minuteOfDay: now.getHours() * 60 + now.getMinutes(),
     };
 }
 /**
  * The slot a schedule is due in now (`2026-11-12`, `2026-11-12T08`, `2026-11-12T08:30`), or
- * null while it is not due. Whether it already ran in that slot is the claim's to say.
+ * null while it is not due: too early, or outside its hours and days. Whether it already ran in
+ * that slot is the claim's to say.
  */
 export function findDueSlot(schedule, now) {
+    if (schedule.days && !schedule.days.includes(now.weekday))
+        return null;
     const hour = String(Math.floor(now.minuteOfDay / 60)).padStart(2, "0");
     const minute = now.minuteOfDay % 60;
     switch (schedule.every) {
         case "minute":
-            return `${now.date}T${hour}:${String(minute).padStart(2, "0")}`;
+            return isWithinHours(schedule.hours, now.minuteOfDay) ? `${now.date}T${hour}:${String(minute).padStart(2, "0")}` : null;
         case "hour":
-            return minute >= schedule.at.minute ? `${now.date}T${hour}` : null;
+            // The hours hold the time it is set for, not the one it is started at, which can be later.
+            return minute >= schedule.at.minute && isWithinHours(schedule.hours, now.minuteOfDay - minute + schedule.at.minute)
+                ? `${now.date}T${hour}` : null;
         case "day":
         case "weekdays": {
-            const runsToday = schedule.every === "day" || !now.weekend;
+            const runsToday = schedule.every === "day" || (now.weekday !== "sat" && now.weekday !== "sun");
             return runsToday && now.minuteOfDay >= schedule.at.hour * 60 + schedule.at.minute ? now.date : null;
         }
     }

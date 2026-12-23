@@ -16,7 +16,13 @@ npx github:antoineMoPa/moontasks-lite#release
 
 It installs the latest release from GitHub. `#v0.1.8` in place of `#release` pins a version. It opens the board in its own window. Use `--browser` to open it in your browser instead.
 
-`npx github:antoineMoPa/moontasks-lite#release --install-launcher` adds a **Moontasks Lite** app (macOS `/Applications`, Linux app menu) with the moontasks icon. It opens the last board you served. `--uninstall-launcher` removes it.
+To add a launcher:
+
+```sh
+npx github:antoineMoPa/moontasks-lite#release --install-launcher
+```
+
+It adds a **Moontasks Lite** app (macOS `/Applications`, Linux app menu) with the moontasks icon. It opens the last board you served. `--uninstall-launcher` removes it.
 
 ## Start from source
 

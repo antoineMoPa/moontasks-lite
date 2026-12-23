@@ -91,6 +91,15 @@ function writeHookFile(path, text) {
 export function removeHookFile(path) {
     rmSync(path, { force: true });
 }
+/** The file a hook's claude makes once it has finished its turn: `outputs/<run>.idle`. */
+export function findIdleMarkerPath(repoPath, runId) {
+    return join(findOutputsDir(repoPath), `${runId}.idle`);
+}
+/** The same path, in a folder that is there for claude to make the file in. */
+export function prepareIdleMarkerPath(repoPath, runId) {
+    mkdirSync(findOutputsDir(repoPath), { recursive: true });
+    return findIdleMarkerPath(repoPath, runId);
+}
 /** The runs no card records (a hook's shells), as they were kept: `outputs/<run>.json`. */
 export function listKeptRuns(repoPath) {
     const dir = findOutputsDir(repoPath);

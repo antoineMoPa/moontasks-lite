@@ -106,6 +106,8 @@ async function answerApiRequest(context, request, response, url) {
         }
         return;
     }
+    const gone = new AbortController();
+    response.on("close", () => gone.abort());
     const routes = buildApiRoutes(context);
     const method = request.method ?? "GET";
     for (const [routeMethod, pattern, handler] of routes) {
@@ -117,7 +119,7 @@ async function answerApiRequest(context, request, response, url) {
         try {
             const body = method === "GET" ? {} : await readJsonBody(request);
             // A handler may answer later: the wire's broadcast waits on other processes' sockets.
-            const result = await handler(match.slice(1).map(decodeURIComponent), body, url);
+            const result = await handler(match.slice(1).map(decodeURIComponent), body, url, gone.signal);
             return sendJson(response, 200, result ?? { ok: true });
         }
         catch (error) {
@@ -209,7 +211,9 @@ function buildApiRoutes({ repoPath, runs, ptys, hooks, stopServer }) {
                     ...(url.searchParams.has("complete") ? { completion: completeTypedPath(repoPath, query, ignored) } : {}),
                 };
             }],
-        ["GET", /^\/api\/repo\/contents$/, (_, __, url) => ({ matches: searchRepoContents(repoPath, url.searchParams.get("q") ?? "", url.searchParams.has("ignored")) })],
+        ["GET", /^\/api\/repo\/contents$/, async (_, __, url, gone) => ({
+                matches: await searchRepoContents(repoPath, url.searchParams.get("q") ?? "", url.searchParams.has("ignored"), gone),
+            })],
         ["DELETE", /^\/api\/columns\/([^/]+)$/, ([id]) => {
                 if (countColumnTasks(repoPath, id) > 0)
                     throw new UserError("move its cards out first");

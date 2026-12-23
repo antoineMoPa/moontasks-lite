@@ -8,6 +8,7 @@ export const HOOK_RUNS_IN_A_ROW_CAP = 5;
 /** The words a hook's `start:` may say, as moon's HOOK_STARTS. `shell` types the prompt as commands. */
 export const HOOK_STARTS = ["claude", "codex", "opencode", "pi", "minerve", "shell"];
 export const SCHEDULE_EVERY = ["minute", "hour", "day", "weekdays"];
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 /** How many entries a project keeps: running a 101st drops the oldest. */
 export const HISTORY_KEPT = 100;
 /** Whether the two run the same thing, which makes them one entry. */

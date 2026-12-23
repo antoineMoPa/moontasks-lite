@@ -4,11 +4,15 @@
 import open from "open";
 import { readNeutralinoAuth, watchWindowClose } from "./desktop_close.js";
 import { openBoardWindow } from "./desktop_shell.js";
+import { resolveTaskFilePath } from "../store/task_files.js";
+import { readTaskMetadata } from "../store/task_metadata.js";
 import { isPdfName, resolveWebPageUrlPath, WEB_PAGE_PREFIX } from "./web_page_routes.js";
+/** What the system's own app opens. A short list on purpose: `open` would run a script or an app. */
+const SYSTEM_APP_DOCUMENT = /\.(pdf|docx|xlsx|pptx|key|numbers|pages)$/i;
 /**
  * A page of this server opens in a window (by path), except a web pane's page (`/web-page/...`),
  * which its signature opens without the board's token: [open in browser] means the browser.
- * A web pane's PDF opens in the system's PDF app ([open externally]).
+ * A web pane's PDF opens in the system's PDF app ([open externally]), and so does a task's document.
  * http, https and mailto go to the browser.
  */
 export function chooseDesktopTarget(raw, port) {
@@ -24,6 +28,9 @@ export function chooseDesktopTarget(raw, port) {
         return { kind: "document", pathname: url.pathname };
     if (local && url.pathname.startsWith(WEB_PAGE_PREFIX))
         return { kind: "browser", url: url.href };
+    const taskDocument = local ? readTaskDocumentTarget(url) : null;
+    if (taskDocument)
+        return taskDocument;
     if (local) {
         url.searchParams.delete("t");
         return { kind: "window", next: `${url.pathname}${url.search}${url.hash}` };
@@ -31,6 +38,19 @@ export function chooseDesktopTarget(raw, port) {
     if (["http:", "https:", "mailto:"].includes(url.protocol))
         return { kind: "browser", url: url.href };
     return null;
+}
+/** The document a `/api/tasks/:id/file?key=` link names, or null for another page or kind of file. */
+function readTaskDocumentTarget(url) {
+    const taskId = /^\/api\/tasks\/([^/]+)\/file$/.exec(url.pathname)?.[1];
+    const key = url.searchParams.get("key") ?? "";
+    if (!taskId || !SYSTEM_APP_DOCUMENT.test(key))
+        return null;
+    try {
+        return { kind: "taskDocument", taskId: decodeURIComponent(taskId), key };
+    }
+    catch {
+        return null;
+    }
 }
 /** The `next` of a window's first URL: a path on this server, never another site. */
 export function readSafeNextPath(next) {
@@ -55,8 +75,8 @@ export function answerDesktopRequest(context, request, response, url) {
             : url.pathname === "/api/desktop/open" && typeof body.url === "string" ? chooseDesktopTarget(body.url, context.port) : null;
         if (!target)
             return sendJson(response, 400, { error: "nothing to open" });
-        if (target.kind === "document") {
-            const path = readWebPageDocumentPath(context.token, target.pathname);
+        if (target.kind === "document" || target.kind === "taskDocument") {
+            const path = target.kind === "document" ? readWebPageDocumentPath(context.token, target.pathname) : readTaskDocumentPath(context.repoPath, target.taskId, target.key);
             if (!path)
                 return sendJson(response, 404, { error: "no such document" });
             await open(path).catch(() => undefined);
@@ -73,6 +93,16 @@ export function answerDesktopRequest(context, request, response, url) {
 function readWebPageDocumentPath(token, pathname) {
     try {
         return resolveWebPageUrlPath(token, pathname);
+    }
+    catch {
+        return null;
+    }
+}
+/** The path of a document the task lists, or null when it is not on the task or is gone. */
+function readTaskDocumentPath(repoPath, taskId, key) {
+    try {
+        const metadata = readTaskMetadata(repoPath, taskId);
+        return metadata ? resolveTaskFilePath(repoPath, taskId, metadata, key) : null;
     }
     catch {
         return null;

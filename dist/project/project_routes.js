@@ -19,7 +19,7 @@ function isProjectCommand(value) {
 const buildTerminalIds = new Map();
 export function buildProjectRoutes(repoPath, runs, ptys) {
     /** Types `line` into the Build terminal, starting one when there is none; stops what it still ran. */
-    const typeIntoBuildTerminal = (line) => {
+    const typeIntoBuildTerminal = async (line) => {
         const knownId = buildTerminalIds.get(repoPath);
         const live = knownId ? ptys.findSession(knownId) : undefined;
         if (live?.isRunning) {
@@ -27,7 +27,7 @@ export function buildProjectRoutes(repoPath, runs, ptys) {
             setTimeout(() => live.writeInput(`${line}\r`), INTERRUPT_SETTLE_MS);
             return { terminalId: live.id };
         }
-        const { terminalId } = runs.startRepoShell(".");
+        const { terminalId } = await runs.startRepoShell(".");
         buildTerminalIds.set(repoPath, terminalId);
         ptys.findSession(terminalId)?.typeTextWhenInputReady(`${line}\r`);
         return { terminalId };

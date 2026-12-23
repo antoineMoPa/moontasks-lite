@@ -17,38 +17,38 @@ export function buildCommitRoutes(boardRepo, ptys) {
     const commitRuns = runs;
     return [
         ["GET", /^\/api\/commit$/, (_, __, url) => readCommitPanelData(boardRepo, commitRuns, readRefOfQuery(url))],
-        ["POST", /^\/api\/commit\/stage-all$/, (_, body) => {
-                stageEveryChange(findCommitRepoPath(boardRepo, body));
+        ["POST", /^\/api\/commit\/stage-all$/, async (_, body) => {
+                stageEveryChange(await findCommitRepoPath(boardRepo, body));
                 return { ok: true };
             }],
-        ["POST", /^\/api\/commit\/stage-file$/, (_, body) => {
+        ["POST", /^\/api\/commit\/stage-file$/, async (_, body) => {
                 const paths = Array.isArray(body.paths) ? body.paths.filter((path) => typeof path === "string" && path.length > 0) : [];
                 if (!paths.length)
                     throw new UserError("paths must name the files to stage");
                 if (typeof body.stage !== "boolean")
                     throw new UserError("stage must be true or false");
-                setFileStaging(findCommitRepoPath(boardRepo, body), paths, body.stage);
+                setFileStaging(await findCommitRepoPath(boardRepo, body), paths, body.stage);
                 return { ok: true };
             }],
-        ["POST", /^\/api\/commit\/discard-file$/, (_, body) => {
+        ["POST", /^\/api\/commit\/discard-file$/, async (_, body) => {
                 if (typeof body.path !== "string" || !body.path)
                     throw new UserError("path must name the file to discard");
-                if (readEveryReviewDiffOfBody(boardRepo, body))
+                if (await readEveryReviewDiffOfBody(boardRepo, body))
                     throw new UserError("open the file's own review to discard it");
-                const { review } = findReviewOfBody(boardRepo, body);
+                const { review } = await findReviewOfBody(boardRepo, body);
                 if (review?.commit)
                     throw new UserError("this review shows a commit: there are no local changes to discard");
-                discardFileChanges(findReviewRepoPath(boardRepo, review), body.path, typeof body.version === "string" ? body.version : null);
+                await discardFileChanges(findReviewRepoPath(boardRepo, review), body.path, typeof body.version === "string" ? body.version : null);
                 return { ok: true };
             }],
-        ["POST", /^\/api\/commit\/runs$/, (_, body) => {
+        ["POST", /^\/api\/commit\/runs$/, async (_, body) => {
                 const kind = RUN_KINDS.find((candidate) => candidate === body.kind);
                 if (!kind)
                     throw new UserError("kind must be commit, push or pr");
                 const message = typeof body.message === "string" ? body.message : null;
                 if (kind === "commit" && message === null)
                     throw new UserError("a commit needs a message");
-                return commitRuns.startCommitRun(boardRepo, findCommitRepoPath(boardRepo, body), { kind, message, pushesFirst: body.pushesFirst === true }, readShownReviewKey(body));
+                return commitRuns.startCommitRun(boardRepo, await findCommitRepoPath(boardRepo, body), { kind, message, pushesFirst: body.pushesFirst === true }, readShownReviewKey(body));
             }],
         ["GET", /^\/api\/commit\/runs\/([^/]+)$/, ([runId]) => commitRuns.readCommitRun(runId)],
     ];
@@ -59,11 +59,11 @@ function readRefOfQuery(url) {
 function readShownReviewKey(body) {
     return typeof body.task === "string" && typeof body.review === "string" ? body.review : null;
 }
-function findCommitRepoPath(boardRepo, body) {
-    return findReviewRepoPath(boardRepo, findReviewOfBody(boardRepo, body).review);
+async function findCommitRepoPath(boardRepo, body) {
+    return findReviewRepoPath(boardRepo, (await findReviewOfBody(boardRepo, body)).review);
 }
-function readCommitPanelData(boardRepo, runs, ref) {
-    const repoPath = findCommitRepoPath(boardRepo, ref);
+async function readCommitPanelData(boardRepo, runs, ref) {
+    const repoPath = await findCommitRepoPath(boardRepo, ref);
     const state = readCommitState(repoPath);
     const pending = collectPendingReviews(boardRepo, repoPath, state.branchName);
     return {

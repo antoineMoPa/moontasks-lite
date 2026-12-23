@@ -2,13 +2,14 @@
 // running_now.rs and the trace half of outputs.rs.
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { HOOK_STARTS, SCHEDULE_EVERY, } from "../board_types.js";
+import { HOOK_STARTS, SCHEDULE_EVERY, WEEKDAYS, } from "../board_types.js";
 import { readBoardConfig, UserError } from "../store/board_file.js";
 import { BOARD_TASK_ID, listCardTasks, sortColumnTasks } from "../store/task_folders.js";
 import { readTaskMetadata } from "../store/task_metadata.js";
 import { findDueSlot, nameScheduleClaim, readLocalNow } from "./hook_clock.js";
 import { claimHookFiring, ensurePlainFileName, findColumnHookPath, findOutputsDir, findSchedulePath, removeHookFile, writeColumnHookFile, writeHookLogLine, writeScheduleFile, } from "./hook_store.js";
 import { isHarnessName, makeScheduleName } from "./hook_words.js";
+import { canLimitDays, canLimitHours, normalizeDays } from "./schedule_limits.js";
 export function buildHookRoutes(repoPath, runner) {
     return [
         ["PUT", /^\/api\/hooks$/, (_, body) => saveHook(repoPath, readSaveRequest(body))],
@@ -109,17 +110,42 @@ function readColumnHook(body) {
     ensurePlainFileName(column);
     return { column, ...readStart(body), prompt: readText(body, "prompt") };
 }
+function readTimeOfDay(body, key) {
+    const time = readObject(body, key);
+    const hour = Number(time.hour);
+    const minute = Number(time.minute);
+    if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+        throw new UserError(`${key} must be a time of day`);
+    }
+    return { hour, minute };
+}
+/** The hours and days a schedule keeps to; none for a kind of schedule that takes none. */
+function readLimits(body, every) {
+    let hours = null;
+    if (body.hours && canLimitHours(every)) {
+        const typed = readObject(body, "hours");
+        hours = { from: readTimeOfDay(typed, "from"), to: readTimeOfDay(typed, "to") };
+    }
+    if (!body.days || !canLimitDays(every))
+        return { hours, days: null };
+    const days = body.days;
+    if (!Array.isArray(days) || !days.length || !days.every((day) => WEEKDAYS.includes(day))) {
+        throw new UserError(`days must be some of ${WEEKDAYS.join(", ")}`);
+    }
+    return { hours, days: normalizeDays(days) };
+}
 function readSchedule(body) {
     const every = readText(body, "every");
     if (!SCHEDULE_EVERY.includes(every))
         throw new UserError(`every must be one of ${SCHEDULE_EVERY.join(", ")}`);
-    const at = readObject(body, "at");
-    const hour = Number(at.hour);
-    const minute = Number(at.minute);
-    if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-        throw new UserError("at must be a time of day");
-    }
-    return { name: readText(body, "name"), every: every, at: { hour, minute }, ...readStart(body), prompt: readText(body, "prompt") };
+    return {
+        name: readText(body, "name"),
+        every: every,
+        at: readTimeOfDay(body, "at"),
+        ...readLimits(body, every),
+        ...readStart(body),
+        prompt: readText(body, "prompt"),
+    };
 }
 function readSaveRequest(body) {
     if (body.kind === "column")
